@@ -242,7 +242,10 @@ func (p *Process) RlimitUsageWithContext(ctx context.Context, gatherUsed bool) (
 		case RLIMIT_LOCKS:
 			// TODO we can get the used value from /proc/$pid/locks. But linux doesn't enforce it, so not a high priority.
 		case RLIMIT_SIGPENDING:
-			rs.Used = p.sigInfo.PendingProcess
+			// SigQ is "queued/limit". That queued count is what the soft
+			// and hard limits count. ShdPnd is a bitmask and stays on
+			// SignalInfoStat.PendingProcess.
+			rs.Used = p.queuedSignals
 		case RLIMIT_NICE:
 			// RLIMIT_NICE encodes the niceness the same way as the soft and hard
 			// limits do: the ceiling for the nice value is 20-rlim_cur (see man
@@ -850,6 +853,7 @@ func (p *Process) fillFromStatusWithContext(ctx context.Context) error {
 	p.numCtxSwitches = &NumCtxSwitchesStat{}
 	p.memInfo = &MemoryInfoStat{}
 	p.sigInfo = &SignalInfoStat{}
+	p.queuedSignals = 0
 	for _, line := range lines {
 		tabParts := strings.SplitN(line, "\t", 2)
 		if len(tabParts) < 2 {
@@ -999,6 +1003,16 @@ func (p *Process) fillFromStatusWithContext(ctx context.Context) error {
 				return err
 			}
 			p.sigInfo.PendingThread = v
+		case "SigQ":
+			queued, _, ok := strings.Cut(value, "/")
+			if !ok {
+				break
+			}
+			n, err := strconv.ParseUint(strings.TrimSpace(queued), 10, 64)
+			if err != nil {
+				break
+			}
+			p.queuedSignals = n
 		case "ShdPnd":
 			if len(value) > 16 {
 				value = value[len(value)-16:]

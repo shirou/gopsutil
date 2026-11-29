@@ -380,6 +380,50 @@ func TestNiceFromStat(t *testing.T) {
 	assert.Equal(t, uint64(0), found[RLIMIT_RTPRIO])
 }
 
+func TestSigPendingUsageFromSigQ(t *testing.T) {
+	const pid = 4244
+
+	fields := []string{
+		"S", "1", strconv.Itoa(pid), strconv.Itoa(pid), "0", "-1", "4194560",
+		"100", "0", "0", "0",
+		"1", "2", "0", "0",
+		"20", "0", "1", "0", "12345",
+	}
+	for len(fields) < 50 {
+		fields = append(fields, "0")
+	}
+
+	dir := t.TempDir()
+	pidDir := filepath.Join(dir, strconv.Itoa(pid))
+	require.NoError(t, os.MkdirAll(pidDir, 0o750))
+	stat := strconv.Itoa(pid) + " (test) " + strings.Join(fields, " ") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(pidDir, "stat"), []byte(stat), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(pidDir, "status"), []byte(
+		"Name:\ttest\n"+
+			"SigQ:\t4/256\n"+
+			"ShdPnd:\t0000000000000100\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(pidDir, "limits"), []byte(
+		"Limit                     Soft Limit           Hard Limit           Units     \n"+
+			"Max pending signals       256                  256                  signals   \n"), 0o600))
+	t.Setenv("HOST_PROC", dir)
+
+	p := &Process{Pid: pid}
+	rlimits, err := p.RlimitUsageWithContext(context.Background(), true)
+	require.NoError(t, err)
+
+	var used uint64
+	var found bool
+	for _, rl := range rlimits {
+		if rl.Resource == RLIMIT_SIGPENDING {
+			used = rl.Used
+			found = true
+		}
+	}
+	require.True(t, found)
+	// ShdPnd 0x100 is 256. SigQ's queued count is 4.
+	assert.Equal(t, uint64(4), used)
+}
+
 func TestProcessMemoryMaps(t *testing.T) {
 	t.Setenv("HOST_PROC", "testdata/linux")
 	pid := 1
