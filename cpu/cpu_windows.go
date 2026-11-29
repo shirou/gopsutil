@@ -125,7 +125,7 @@ func TimesWithContext(_ context.Context, percpu bool) ([]TimesStat, error) {
 			c := TimesStat{
 				CPU:    fmt.Sprintf("cpu%d", core),
 				User:   float64(v.UserTime) / ClocksPerSec,
-				System: float64(v.KernelTime-v.IdleTime) / ClocksPerSec,
+				System: float64(kernelBusyTicks(v.KernelTime, v.IdleTime, v.InterruptTime)) / ClocksPerSec,
 				Idle:   float64(v.IdleTime) / ClocksPerSec,
 				Irq:    float64(v.InterruptTime) / ClocksPerSec,
 			}
@@ -155,11 +155,23 @@ func TimesWithContext(_ context.Context, percpu bool) ([]TimesStat, error) {
 		{
 			CPU:    "cpu-total",
 			User:   float64(user) / ClocksPerSec,
-			System: float64(kernel-idle) / ClocksPerSec, // kernel time includes idle time
+			System: float64(kernelBusyTicks(kernel, idle, interrupt)) / ClocksPerSec,
 			Idle:   float64(idle) / ClocksPerSec,
 			Irq:    float64(interrupt) / ClocksPerSec,
 		},
 	}, nil
+}
+
+// kernelBusyTicks is kernel time with idle and interrupt time removed.
+// KernelTime includes both. cpu.Percent adds System and Irq, so leaving
+// interrupts in System counts them twice. A sample where interrupt time
+// exceeds kernel-minus-idle is treated as no remaining kernel time.
+func kernelBusyTicks(kernel, idle, interrupt int64) int64 {
+	busy := kernel - idle
+	if busy < interrupt {
+		return 0
+	}
+	return busy - interrupt
 }
 
 // systemTimes returns the combined CPU times reported by GetSystemTimes.
