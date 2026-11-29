@@ -276,3 +276,34 @@ func TestIOCountersSerialLabelWithoutDevNode(t *testing.T) {
 	assert.Equal(t, "TEST_SERIAL", counters["sda"].SerialNumber)
 	assert.Equal(t, "TEST_LABEL", counters["sda"].Label)
 }
+
+// TestSerialNumberFromSysfs checks the disk-specific fallback without udev data.
+func TestSerialNumberFromSysfs(t *testing.T) {
+	sysDir := filepath.Join(t.TempDir(), "sys")
+	for _, disk := range []struct{ name, minor, partition, partMinor string }{
+		{"sda", "0", "sda1", "1"},
+		{"sdb", "16", "sdb1", "17"},
+	} {
+		diskDir := filepath.Join(sysDir, "devices", "host0", "block", disk.name)
+		require.NoError(t, os.MkdirAll(filepath.Join(diskDir, "device"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "model"), []byte("M-"+disk.name), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "serial"), []byte("S-"+disk.name), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(diskDir, disk.partition), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(diskDir, disk.partition, "partition"), []byte("1\n"), 0o600))
+		linksDir := filepath.Join(sysDir, "dev", "block")
+		require.NoError(t, os.MkdirAll(linksDir, 0o755))
+		require.NoError(t, os.Symlink("../../devices/host0/block/"+disk.name, filepath.Join(linksDir, "8:"+disk.minor)))
+		require.NoError(t, os.Symlink("../../devices/host0/block/"+disk.name+"/"+disk.partition, filepath.Join(linksDir, "8:"+disk.partMinor)))
+	}
+	ctx := context.WithValue(context.Background(), common.EnvKey, common.EnvMap{
+		common.HostSysEnvKey: sysDir,
+		common.HostRunEnvKey: t.TempDir(),
+	})
+	for minor, want := range map[uint32]string{
+		0: "M-sda_S-sda", 1: "M-sda_S-sda", 16: "M-sdb_S-sdb", 17: "M-sdb_S-sdb",
+	} {
+		got, err := serialNumberFromDevNum(ctx, 8, minor)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, "8:%d", minor)
+	}
+}
