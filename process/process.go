@@ -38,7 +38,9 @@ type Process struct {
 	numThreads     int32
 	memInfo        *MemoryInfoStat
 	sigInfo        *SignalInfoStat
-	createTime     int64
+	// queuedSignals is the queued count from Linux SigQ, not the ShdPnd mask.
+	queuedSignals uint64
+	createTime    int64
 
 	lastCPUTimes *cpu.TimesStat
 	lastCPUTime  time.Time
