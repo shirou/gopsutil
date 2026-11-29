@@ -105,7 +105,7 @@ func aixMountSkip(line string) bool {
 }
 
 func parseAIXMountLine(line string) (PartitionStat, bool) {
-	hasNode := len(line) > 0 && !unicode.IsSpace(rune(line[0]))
+	hasNode := line != "" && !unicode.IsSpace(rune(line[0]))
 	fields := strings.Fields(line)
 	base := 0
 	if hasNode {
