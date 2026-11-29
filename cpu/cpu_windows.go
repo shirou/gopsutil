@@ -262,13 +262,13 @@ func InfoWithContext(ctx context.Context) ([]InfoStat, error) {
 		return ret, smBIOSErr
 	}
 
-	for i, pkg := range processorPackages {
+	for i, groups := range processorPackages {
 		logicalCount := 0
 		maxMhz := 0
 		model := ""
 		vendorId := ""
-		// iterate over each set bit in the package affinity mask
-		for _, ga := range pkg.processor.groupMask {
+		// iterate over each set bit in every group mask for this package
+		for _, ga := range groups {
 			g := int(ga.group)
 			forEachSetBit64(uint64(ga.mask), func(bit int) {
 				// the global logical processor label
@@ -522,7 +522,7 @@ func getSMBIOSProcessorInfo() (family uint8, processorId string, err error) {
 	return 0, "", fmt.Errorf("SMBIOS processor information not found: %w", syscall.ERROR_NOT_FOUND)
 }
 
-func getSystemLogicalProcessorInformationEx(relationship relationship) ([]systemLogicalProcessorInformationEx, error) {
+func getSystemLogicalProcessorInformationEx(relationship relationship) ([][]groupAffinity, error) {
 	var length uint32
 	// First call to determine the required buffer size. It is expected to
 	// fail with ERROR_INSUFFICIENT_BUFFER; the error returned by Call is
@@ -544,16 +544,47 @@ func getSystemLogicalProcessorInformationEx(relationship relationship) ([]system
 		return nil, fmt.Errorf("failed to get logical processor information: %w", err)
 	}
 
-	// Convert the byte slice into a slice of systemLogicalProcessorInformationEx structs
-	offset := uintptr(0)
-	var infos []systemLogicalProcessorInformationEx
-	for offset < uintptr(length) {
-		info := (*systemLogicalProcessorInformationEx)(unsafe.Pointer(uintptr(unsafe.Pointer(&buffer[0])) + offset))
-		infos = append(infos, *info)
-		offset += uintptr(info.size)
+	if int(length) > len(buffer) {
+		return nil, errors.New("logical processor buffer is shorter than reported")
 	}
+	return parseLogicalProcessorBuffer(buffer[:length])
+}
 
-	return infos, nil
+// parseLogicalProcessorBuffer reads SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX
+// records. GroupMask is a flexible array. Copying the Go struct keeps only
+// the first mask, so the rest are read from the record's own bytes.
+func parseLogicalProcessorBuffer(buffer []byte) ([][]groupAffinity, error) {
+	var probe systemLogicalProcessorInformationEx
+	maskOff := int(unsafe.Offsetof(probe.processor) + unsafe.Offsetof(probe.processor.groupMask))
+	gaSize := int(unsafe.Sizeof(groupAffinity{}))
+	var records [][]groupAffinity
+	offset := 0
+	for offset < len(buffer) {
+		if offset+int(unsafe.Sizeof(probe)) > len(buffer) {
+			return nil, errors.New("logical processor record is shorter than one group")
+		}
+		info := (*systemLogicalProcessorInformationEx)(unsafe.Pointer(&buffer[offset]))
+		size := int(info.size)
+		if size <= 0 || offset+size > len(buffer) {
+			return nil, errors.New("logical processor record size is out of range")
+		}
+		count := int(info.processor.groupCount)
+		need := maskOff
+		if count > 0 {
+			need = maskOff + count*gaSize
+		}
+		if size < need {
+			return nil, errors.New("logical processor record does not cover its group masks")
+		}
+		groups := make([]groupAffinity, count)
+		base := uintptr(unsafe.Pointer(&buffer[offset])) + uintptr(maskOff)
+		for i := 0; i < count; i++ {
+			groups[i] = *(*groupAffinity)(unsafe.Pointer(base + uintptr(i*gaSize)))
+		}
+		records = append(records, groups)
+		offset += size
+	}
+	return records, nil
 }
 
 func getPhysicalCoreCount() (int, error) {

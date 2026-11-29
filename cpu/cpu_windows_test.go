@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -99,4 +100,65 @@ func TestSystemTimes(t *testing.T) {
 	assert.GreaterOrEqual(t, again[0].User, total[0].User)
 	assert.GreaterOrEqual(t, again[0].System, total[0].System)
 	assert.GreaterOrEqual(t, again[0].Idle, total[0].Idle)
+}
+
+func logicalIDs(groups []groupAffinity) []int {
+	var ids []int
+	for _, ga := range groups {
+		forEachSetBit64(uint64(ga.mask), func(bit int) {
+			ids = append(ids, int(ga.group)*int(maxLogicalProcessorsPerGroup)+bit)
+		})
+	}
+	return ids
+}
+
+func TestParseLogicalProcessorPackageSpansGroups(t *testing.T) {
+	var probe systemLogicalProcessorInformationEx
+	maskOff := int(unsafe.Offsetof(probe.processor) + unsafe.Offsetof(probe.processor.groupMask))
+	gaSize := int(unsafe.Sizeof(groupAffinity{}))
+	total := maskOff + 2*gaSize
+	buf := make([]byte, total)
+	info := (*systemLogicalProcessorInformationEx)(unsafe.Pointer(&buf[0]))
+	info.size = uint32(total)
+	info.processor.groupCount = 2
+	second := (*groupAffinity)(unsafe.Pointer(&buf[maskOff+gaSize]))
+	second.group = 1
+	second.mask = 1 << 3
+
+	records, err := parseLogicalProcessorBuffer(buf)
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	ids := logicalIDs(records[0])
+	require.Equal(t, []int{1*int(maxLogicalProcessorsPerGroup) + 3}, ids)
+}
+
+func TestParseLogicalProcessorOneGroupUnchanged(t *testing.T) {
+	var probe systemLogicalProcessorInformationEx
+	maskOff := int(unsafe.Offsetof(probe.processor) + unsafe.Offsetof(probe.processor.groupMask))
+	gaSize := int(unsafe.Sizeof(groupAffinity{}))
+	total := maskOff + gaSize
+	buf := make([]byte, total)
+	info := (*systemLogicalProcessorInformationEx)(unsafe.Pointer(&buf[0]))
+	info.size = uint32(total)
+	info.processor.groupCount = 1
+	info.processor.groupMask[0].group = 0
+	info.processor.groupMask[0].mask = 1
+
+	records, err := parseLogicalProcessorBuffer(buf)
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	require.Len(t, records[0], 1)
+	assert.Equal(t, uintptr(1), records[0][0].mask)
+	assert.Equal(t, []int{0}, logicalIDs(records[0]))
+}
+
+func TestParseLogicalProcessorTruncatedRecord(t *testing.T) {
+	header := int(unsafe.Sizeof(systemLogicalProcessorInformationEx{}))
+	buf := make([]byte, header)
+	info := (*systemLogicalProcessorInformationEx)(unsafe.Pointer(&buf[0]))
+	info.size = uint32(header)
+	info.processor.groupCount = 2
+
+	_, err := parseLogicalProcessorBuffer(buf)
+	require.Error(t, err)
 }
