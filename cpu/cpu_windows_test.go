@@ -12,27 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestKernelBusyTicksExcludesInterrupt(t *testing.T) {
-	sec := int64(ClocksPerSec)
-	// 3s of kernel time includes 1s idle and 1s of interrupts.
-	got := kernelBusyTicks(3*sec, sec, sec)
-	assert.Equal(t, sec, got)
-
-	stat := TimesStat{
-		CPU:    "cpu0",
-		User:   float64(sec) / ClocksPerSec,
-		System: float64(got) / ClocksPerSec,
-		Idle:   float64(sec) / ClocksPerSec,
-		Irq:    float64(sec) / ClocksPerSec,
-	}
-	total := stat.User + stat.System + stat.Idle + stat.Irq
-	busy := total - stat.Idle
+func TestGetAllBusyDoesNotCountInterruptTwice(t *testing.T) {
+	// System is kernel-minus-idle and already includes the 1s of Irq.
+	total, busy := getAllBusy(TimesStat{User: 1, System: 2, Idle: 1, Irq: 1})
 	assert.InDelta(t, 4.0, total, 1e-9)
 	assert.InDelta(t, 3.0, busy, 1e-9)
-}
-
-func TestKernelBusyTicksDoesNotGoNegative(t *testing.T) {
-	assert.Equal(t, int64(0), kernelBusyTicks(1, 1, 5))
 }
 
 // timesTotalSlack is the per-logical-CPU margin added on top of the measured
