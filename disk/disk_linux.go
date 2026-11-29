@@ -650,9 +650,9 @@ func serialNumberFromDevNum(ctx context.Context, major, minor uint32) (string, e
 	// Resolve the requested device, not minor 0: different disks can share
 	// the same major number. A partition's model and serial belong to its
 	// containing disk, found through the resolved sysfs hierarchy.
-	devicePath, err := filepath.EvalSymlinks(common.HostSysWithContext(ctx, fmt.Sprintf("dev/block/%d:%d", major, minor)))
-	if err != nil {
-		return "", nil
+	devicePath := common.HostSysWithContext(ctx, fmt.Sprintf("dev/block/%d:%d", major, minor))
+	if target, err := os.Readlink(devicePath); err == nil && !filepath.IsAbs(target) {
+		devicePath = filepath.Join(filepath.Dir(devicePath), target)
 	}
 	if common.PathExists(filepath.Join(devicePath, "partition")) {
 		devicePath = filepath.Dir(devicePath)
