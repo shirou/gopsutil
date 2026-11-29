@@ -113,7 +113,9 @@ func TestSwapDevices(t *testing.T) {
 
 	t.Logf("SwapDevices() -> %+v", v)
 
-	require.NotEmptyf(t, v, "no swap devices found. [this is expected if the host has swap disabled]")
+	if len(v) == 0 {
+		t.Skip("no swap devices found; the host has swap disabled")
+	}
 
 	for _, device := range v {
 		require.NotEmptyf(t, device.Name, "deviceName not set in %+v", device)
