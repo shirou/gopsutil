@@ -37,7 +37,7 @@ func (f fakeLoginctlInvoke) CommandWithContext(_ context.Context, name string, a
 		}
 		return []byte(f.sessions), nil
 	case "show-session":
-		want := []string{"-p", "Name", "-p", "TTY", "-p", "RemoteHost", "-p", "Timestamp", "-p", "Class", "-p", "Seat", "-p", "Remote", "-p", "Service"}
+		want := []string{"-p", "Name", "-p", "TTY", "-p", "RemoteHost", "-p", "Timestamp", "-p", "Class", "-p", "Seat", "-p", "Type", "-p", "Service"}
 		if len(arg) != 2+len(want) || !slices.Equal(arg[2:], want) {
 			return nil, fmt.Errorf("unexpected show-session args: %v", arg)
 		}
@@ -114,9 +114,9 @@ func TestUsersFromLoginctlFiltersSessions(t *testing.T) {
 	assert.Equal(t, "seat0", got[1].Terminal)
 }
 
-// Sessions as listed on Debian 13 (systemd 257, OpenSSH 10): sshd registers the
-// session before allocating the pty, so logind knows neither a tty nor a seat
-// for an interactive SSH login. A local session without tty and seat is still
+// Sessions as listed on Debian 13 (systemd 257, OpenSSH 10): pam_systemd turns
+// PAM_TTY=ssh into an empty tty, so logind knows neither a tty nor a seat for an
+// SSH login, even with a pty. A local session without tty and seat is still
 // filtered.
 func TestUsersFromLoginctlRemoteSessionsWithoutTTY(t *testing.T) {
 	useUTC(t)
@@ -125,9 +125,9 @@ func TestUsersFromLoginctlRemoteSessionsWithoutTTY(t *testing.T) {
 			"    17 0 root -    8507 manager-early - no -\n" +
 			"    18 1000 alice - 8600 user          - no -\n",
 		sessionOutputs: map[string]string{
-			"16": "Name=root\nTTY=\nRemoteHost=192.0.2.10\nTimestamp=Tue 2026-11-17 09:47:53 UTC\nClass=user\nSeat=\nRemote=yes\nService=sshd\n",
-			"17": "Name=root\nTTY=\nRemoteHost=\nTimestamp=Tue 2026-11-17 09:47:53 UTC\nClass=manager-early\nSeat=\nRemote=no\nService=systemd-user\n",
-			"18": "Name=alice\nTTY=\nRemoteHost=\nTimestamp=Tue 2026-11-17 09:50:00 UTC\nClass=user\nSeat=\nRemote=no\nService=\n",
+			"16": "Name=root\nTTY=\nRemoteHost=192.0.2.10\nTimestamp=Tue 2026-11-17 09:47:53 UTC\nClass=user\nSeat=\nType=tty\nService=sshd\n",
+			"17": "Name=root\nTTY=\nRemoteHost=\nTimestamp=Tue 2026-11-17 09:47:53 UTC\nClass=manager-early\nSeat=\nType=unspecified\nService=systemd-user\n",
+			"18": "Name=alice\nTTY=\nRemoteHost=\nTimestamp=Tue 2026-11-17 09:50:00 UTC\nClass=user\nSeat=\nType=unspecified\nService=\n",
 		},
 	})
 
@@ -138,6 +138,35 @@ func TestUsersFromLoginctlRemoteSessionsWithoutTTY(t *testing.T) {
 	assert.Equal(t, "sshd", got[0].Terminal)
 	assert.Equal(t, "192.0.2.10", got[0].Host)
 	assert.Equal(t, 1794908873, got[0].Started)
+}
+
+// Sessions without tty and seat are kept by type and service, as who does, not
+// by Remote: with "UseDNS yes", an SSH login from localhost has
+// RemoteHost=localhost and Remote=no. A "web" session (e.g. cockpit) is kept as
+// well. A "tty" session without a service and an "unspecified" one are filtered.
+func TestUsersFromLoginctlSessionsWithoutTTYByType(t *testing.T) {
+	useUTC(t)
+	useFakeLoginctl(t, fakeLoginctlInvoke{
+		sessions: "    20 1000 alice - 9000 user       - no -\n" +
+			"    21 1000 alice - 9100 user       - no -\n" +
+			"    22 1000 alice - 9200 user       - no -\n" +
+			"    23 1000 alice - 9300 user-early - no -\n",
+		sessionOutputs: map[string]string{
+			"20": "Name=alice\nTTY=\nRemoteHost=localhost\nTimestamp=Sun 2026-11-29 17:11:24 UTC\nClass=user\nSeat=\nType=tty\nService=sshd\n",
+			"21": "Name=alice\nTTY=\nRemoteHost=192.0.2.20\nTimestamp=Sun 2026-11-29 17:12:00 UTC\nClass=user\nSeat=\nType=web\nService=cockpit\n",
+			"22": "Name=alice\nTTY=\nRemoteHost=\nTimestamp=Sun 2026-11-29 17:13:00 UTC\nClass=user\nSeat=\nType=tty\nService=\n",
+			"23": "Name=alice\nTTY=\nRemoteHost=\nTimestamp=Sun 2026-11-29 17:14:00 UTC\nClass=user-early\nSeat=\nType=unspecified\nService=systemd-user\n",
+		},
+	})
+
+	got, err := usersFromLoginctlWithContext(context.Background())
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "sshd", got[0].Terminal)
+	assert.Equal(t, "localhost", got[0].Host)
+	assert.Equal(t, 1795972284, got[0].Started)
+	assert.Equal(t, "cockpit", got[1].Terminal)
+	assert.Equal(t, "192.0.2.20", got[1].Host)
 }
 
 func TestUsersFromLoginctlTimestampOffsetZone(t *testing.T) {
