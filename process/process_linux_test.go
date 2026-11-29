@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -378,6 +379,43 @@ func TestNiceFromStat(t *testing.T) {
 	// themselves, where the nice ceiling is 20-rlim_cur.
 	assert.Equal(t, uint64(20-nice), found[RLIMIT_NICE])
 	assert.Equal(t, uint64(0), found[RLIMIT_RTPRIO])
+}
+
+func TestCPUPercentExcludesBlockIODelay(t *testing.T) {
+	const pid = 4243
+
+	// Boot time lookup fails in this empty HOST_PROC and is ignored, so the
+	// create time is the starttime field measured from the epoch.
+	age := 10 * time.Second
+	startTicks := uint64(time.Now().Add(-age).UnixMilli()) * uint64(clockTicks) / 1000
+	const userTicks = 100
+	const systemTicks = 100
+	const blockDelayTicks = 5000
+
+	fields := make([]string, 50)
+	for i := range fields {
+		fields[i] = "0"
+	}
+	fields[0] = "S"                                 // field 3, state
+	fields[11] = strconv.Itoa(userTicks)            // field 14, utime
+	fields[12] = strconv.Itoa(systemTicks)          // field 15, stime
+	fields[19] = strconv.FormatUint(startTicks, 10) // field 22, starttime
+	fields[39] = strconv.Itoa(blockDelayTicks)      // field 42, delayacct_blkio_ticks
+
+	dir := t.TempDir()
+	pidDir := filepath.Join(dir, strconv.Itoa(pid))
+	require.NoError(t, os.MkdirAll(pidDir, 0o750))
+	stat := strconv.Itoa(pid) + " (blocked) " + strings.Join(fields, " ") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(pidDir, "stat"), []byte(stat), 0o600))
+	t.Setenv("HOST_PROC", dir)
+
+	p := &Process{Pid: pid}
+	got, err := p.CPUPercentWithContext(context.Background())
+	require.NoError(t, err)
+
+	cpuSeconds := float64(userTicks+systemTicks) / float64(clockTicks)
+	want := 100 * cpuSeconds / age.Seconds()
+	assert.InDelta(t, want, got, 2.0)
 }
 
 func TestProcessMemoryMaps(t *testing.T) {
