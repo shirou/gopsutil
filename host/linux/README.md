@@ -13,7 +13,9 @@ This regenerates all Linux `host_linux_<arch>.go` files from
 for example `gopsutil-host-godefs ppc64 ppc64le s390x`.
 
 The image digest and Go, GCC, and glibc package versions are pinned in the
-Dockerfile. The script detects their actual versions for each generated header;
+Dockerfile. apt uses a fixed snapshot.debian.org date (`SNAPSHOT`), so the
+pinned versions stay available. Update `SNAPSHOT` together with the version
+pins. The script detects their actual versions for each generated header;
 version pins do not need to be repeated in the script.
 QEMU is not needed for cross-generation, but non-amd64 hosts need amd64 image emulation.
 

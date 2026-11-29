@@ -9,6 +9,23 @@ ARG LIBC_VERSION=2.41-12+deb13u4
 ARG LIBC_CROSS_VERSION=2.41-11cross1
 ARG LIBC_MIPS_VERSION=2.40-5cross1
 
+# deb.debian.org drops old package versions, which breaks the pins below.
+# Use a fixed snapshot so that the pinned versions stay available.
+ARG SNAPSHOT=20261115T000000Z
+RUN printf '%s\n' \
+    'Types: deb' \
+    "URIs: http://snapshot.debian.org/archive/debian/${SNAPSHOT}" \
+    'Suites: trixie trixie-updates' \
+    'Components: main' \
+    'Check-Valid-Until: no' \
+    '' \
+    'Types: deb' \
+    "URIs: http://snapshot.debian.org/archive/debian-security/${SNAPSHOT}" \
+    'Suites: trixie-security' \
+    'Components: main' \
+    'Check-Valid-Until: no' \
+    > /etc/apt/sources.list.d/debian.sources
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     golang-go=2:1.24~2 \
     golang-1.24-go=${GO_VERSION} golang-1.24-src=${GO_VERSION} \
