@@ -28,11 +28,13 @@ func (s *seqCounter) GetValue() (float64, error) {
 
 func TestAvgWithContextKeepsSamplingAfterCallerCancel(t *testing.T) {
 	s := newWinLoadSampler()
+	life, stop := context.WithCancel(context.Background())
+	s.life = life
+	t.Cleanup(stop)
 	s.every = 15 * time.Millisecond
 	s.open = func() (queueCounter, error) {
 		return &seqCounter{}, nil
 	}
-	t.Cleanup(s.stop)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	_, err := s.avg(ctx)
@@ -58,10 +60,12 @@ func TestAvgWithContextKeepsSamplingAfterCallerCancel(t *testing.T) {
 
 func TestAvgWithContextReturnsCounterError(t *testing.T) {
 	s := newWinLoadSampler()
+	life, stop := context.WithCancel(context.Background())
+	s.life = life
+	t.Cleanup(stop)
 	s.open = func() (queueCounter, error) {
 		return nil, errors.New("pdh add failed")
 	}
-	t.Cleanup(s.stop)
 
 	require.Eventually(t, func() bool {
 		_, err := s.avg(context.Background())

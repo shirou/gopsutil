@@ -27,7 +27,6 @@ type winLoadSampler struct {
 	mu    sync.RWMutex
 	once  sync.Once
 	life  context.Context
-	stop  context.CancelFunc
 	every time.Duration
 	open  func() (queueCounter, error)
 
@@ -36,10 +35,8 @@ type winLoadSampler struct {
 }
 
 func newWinLoadSampler() *winLoadSampler {
-	life, stop := context.WithCancel(context.Background())
 	return &winLoadSampler{
-		life:  life,
-		stop:  stop,
+		life:  context.Background(),
 		every: 5 * time.Second,
 		open: func() (queueCounter, error) {
 			return common.ProcessorQueueLengthCounter()
