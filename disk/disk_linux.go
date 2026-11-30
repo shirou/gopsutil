@@ -304,7 +304,7 @@ func PartitionsWithContext(ctx context.Context, all bool) ([]PartitionStat, erro
 func parseFieldsOnMounts(lines []string, all bool, fs []string) []PartitionStat {
 	ret := make([]PartitionStat, 0, len(lines))
 	for _, line := range lines {
-		fields := strings.Fields(line)
+		fields := common.FieldsSpaceTab(line)
 		if len(fields) < 4 {
 			continue
 		}
@@ -346,7 +346,7 @@ func parseFieldsOnMountinfo(ctx context.Context, lines []string, all bool, fs []
 			return nil, fmt.Errorf("found invalid mountinfo line in file %s (bad parts len): %s ", filename, line)
 		}
 
-		fields := strings.Fields(parts[0])
+		fields := common.FieldsSpaceTab(parts[0])
 		if len(fields) < 5 { // field (7) is optional, field (6) may(?) be optional
 			return nil, fmt.Errorf("found invalid mountinfo line in file %s (bad fields(1) len): %s ", filename, line)
 		}
@@ -357,7 +357,7 @@ func parseFieldsOnMountinfo(ctx context.Context, lines []string, all bool, fs []
 		if len(fields) >= 6 {
 			mountOpts = strings.Split(fields[5], ",")
 		}
-		fields = strings.Fields(parts[1])
+		fields = common.FieldsSpaceTab(parts[1])
 		if len(fields) < 2 {
 			return nil, fmt.Errorf("found invalid mountinfo line in file %s (bad fields(2) len): %s ", filename, line)
 		}
@@ -647,9 +647,17 @@ func serialNumberFromDevNum(ctx context.Context, major, minor uint32) (string, e
 		return sserial, nil
 	}
 
-	// Try to get the serial from sysfs, look at the disk device (minor 0) directly
-	// because if it is a partition it is not going to contain any device information
-	devicePath := common.HostSysWithContext(ctx, fmt.Sprintf("dev/block/%d:0/device", major))
+	// Resolve the requested device, not minor 0: different disks can share
+	// the same major number. A partition's model and serial belong to its
+	// containing disk, found through the resolved sysfs hierarchy.
+	devicePath := common.HostSysWithContext(ctx, fmt.Sprintf("dev/block/%d:%d", major, minor))
+	if target, err := os.Readlink(devicePath); err == nil && !filepath.IsAbs(target) {
+		devicePath = filepath.Join(filepath.Dir(devicePath), target)
+	}
+	if common.PathExists(filepath.Join(devicePath, "partition")) {
+		devicePath = filepath.Dir(devicePath)
+	}
+	devicePath = filepath.Join(devicePath, "device")
 	model, _ := os.ReadFile(filepath.Join(devicePath, "model"))
 	serial, _ := os.ReadFile(filepath.Join(devicePath, "serial"))
 	if len(model) > 0 && len(serial) > 0 {
