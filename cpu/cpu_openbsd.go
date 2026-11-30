@@ -5,8 +5,10 @@ package cpu
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
+	"syscall"
 	"unsafe"
 
 	"github.com/tklauser/go-sysconf"
@@ -56,37 +58,19 @@ func Times(percpu bool) ([]TimesStat, error) {
 
 func TimesWithContext(_ context.Context, percpu bool) ([]TimesStat, error) {
 	ret := make([]TimesStat, 0)
-	if !percpu {
-		mib := []int32{ctlKern, kernCpTime}
-		buf, _, err := common.CallSyscall(mib)
-		if err != nil {
-			return ret, err
-		}
-		if len(buf) < int(unsafe.Sizeof(cpuTimes{})) {
-			return ret, fmt.Errorf("unexpected size: kern.cp_time, %d", len(buf))
-		}
-		times := (*cpuTimes)(unsafe.Pointer(&buf[0]))
-		ret = append(ret, TimesStat{
-			CPU:    "cpu-total",
-			User:   float64(times.User) / ClocksPerSec,
-			Nice:   float64(times.Nice) / ClocksPerSec,
-			System: float64(times.Sys) / ClocksPerSec,
-			Idle:   float64(times.Idle) / ClocksPerSec,
-			Irq:    float64(times.Intr) / ClocksPerSec,
-		})
-		return ret, nil
-	}
-
 	ncpu, err := unix.SysctlUint32("hw.ncpu")
 	if err != nil {
 		return ret, err
 	}
 
-	var i uint32
-	for i = 0; i < ncpu; i++ {
+	var total cpuStats
+	for i := uint32(0); i < ncpu; i++ {
 		mib := []int32{ctlKern, kernCPUStats, int32(i)}
 		buf, _, err := common.CallSyscall(mib)
 		if err != nil {
+			if errors.Is(err, syscall.ENOENT) {
+				continue
+			}
 			return ret, err
 		}
 		if len(buf) < int(unsafe.Sizeof(cpuStats{})) {
@@ -97,13 +81,34 @@ func TimesWithContext(_ context.Context, percpu bool) ([]TimesStat, error) {
 		if (stats.Flags & cpuOnline) == 0 {
 			continue
 		}
+
+		if percpu {
+			ret = append(ret, TimesStat{
+				CPU:    fmt.Sprintf("cpu%d", i),
+				User:   float64(stats.User) / ClocksPerSec,
+				Nice:   float64(stats.Nice) / ClocksPerSec,
+				System: float64(stats.Sys) / ClocksPerSec,
+				Idle:   float64(stats.Idle) / ClocksPerSec,
+				Irq:    float64(stats.Intr) / ClocksPerSec,
+			})
+			continue
+		}
+
+		total.User += stats.User
+		total.Nice += stats.Nice
+		total.Sys += stats.Sys
+		total.Idle += stats.Idle
+		total.Intr += stats.Intr
+	}
+
+	if !percpu {
 		ret = append(ret, TimesStat{
-			CPU:    fmt.Sprintf("cpu%d", i),
-			User:   float64(stats.User) / ClocksPerSec,
-			Nice:   float64(stats.Nice) / ClocksPerSec,
-			System: float64(stats.Sys) / ClocksPerSec,
-			Idle:   float64(stats.Idle) / ClocksPerSec,
-			Irq:    float64(stats.Intr) / ClocksPerSec,
+			CPU:    "cpu-total",
+			User:   float64(total.User) / ClocksPerSec,
+			Nice:   float64(total.Nice) / ClocksPerSec,
+			System: float64(total.Sys) / ClocksPerSec,
+			Idle:   float64(total.Idle) / ClocksPerSec,
+			Irq:    float64(total.Intr) / ClocksPerSec,
 		})
 	}
 
