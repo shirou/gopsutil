@@ -18,9 +18,7 @@ func TestParseLoadAvg(t *testing.T) {
 
 		stat, err := parseLoadAvg([]string{"1.50", "2.25", "3.00", "1/100", "12345"})
 		require.NoError(t, err)
-		assert.Equal(t, 1.5, stat.Load1)
-		assert.Equal(t, 2.25, stat.Load5)
-		assert.Equal(t, 3.0, stat.Load15)
+		assert.Equal(t, &AvgStat{Load1: 1.5, Load5: 2.25, Load15: 3.0}, stat)
 	})
 
 	t.Run("fewer than three fields", func(t *testing.T) {
