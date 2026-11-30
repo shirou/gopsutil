@@ -90,10 +90,18 @@ func TimesWithContext(_ context.Context, percpu bool) ([]TimesStat, error) {
 		})
 	}
 
-	if !percpu {
-		return []TimesStat{sumTimesStats(ret)}, nil
+	if percpu {
+		return ret, nil
 	}
-	return ret, nil
+	total := TimesStat{CPU: "cpu-total"}
+	for _, c := range ret {
+		total.User += c.User
+		total.Nice += c.Nice
+		total.System += c.System
+		total.Idle += c.Idle
+		total.Irq += c.Irq
+	}
+	return []TimesStat{total}, nil
 }
 
 // Returns only one (minimal) CPUInfoStat on OpenBSD
