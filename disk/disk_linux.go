@@ -403,7 +403,7 @@ func parseFieldsOnMountinfo(ctx context.Context, lines []string, all bool, fs []
 		isSubvol := false
 		for _, o := range superOpts {
 			if v, ok := strings.CutPrefix(o, "subvol="); ok {
-				isSubvol = rootDir == v
+				isSubvol = rootDir == unescapeFstab(v)
 				break
 			}
 		}

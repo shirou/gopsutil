@@ -116,6 +116,9 @@ func Test_parseFieldsOnMountinfo_issue2100(t *testing.T) {
 		// btrfs non-top subvolume (rootDir "/sub1", subvol=/sub1):
 		// must NOT be treated as a bind mount and must survive all=false.
 		"362 80 0:67 /sub1 /mnt/bar rw,relatime - btrfs /dev/sdd rw,space_cache=v2,subvolid=256,subvol=/sub1",
+		// btrfs subvolume whose name has a space: the kernel escapes both
+		// rootDir and subvol=, so it is not a bind mount either.
+		`367 80 0:67 /my\040vol /mnt/vol rw,relatime - btrfs /dev/sdd rw,space_cache=v2,subvolid=257,subvol=/my\040vol`,
 		// zfs dataset (source "pool/dataset" is not "/"-prefixed): must survive all=false.
 		"363 80 0:70 / /data rw,noatime - zfs pool/dataset rw",
 		// a real bind mount (rootDir != "/", no subvol option): must be dropped when all=false.
@@ -135,6 +138,7 @@ func Test_parseFieldsOnMountinfo_issue2100(t *testing.T) {
 	expected := []PartitionStat{
 		{Device: "/dev/sdd", Mountpoint: "/mnt/foo", Fstype: "btrfs", Opts: []string{"rw", "noatime"}},
 		{Device: "/dev/sdd", Mountpoint: "/mnt/bar", Fstype: "btrfs", Opts: []string{"rw", "relatime"}},
+		{Device: "/dev/sdd", Mountpoint: "/mnt/vol", Fstype: "btrfs", Opts: []string{"rw", "relatime"}},
 		{Device: "pool/dataset", Mountpoint: "/data", Fstype: "zfs", Opts: []string{"rw", "noatime"}},
 	}
 	assert.Equal(t, expected, actual)
