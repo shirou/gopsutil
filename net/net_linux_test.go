@@ -170,6 +170,24 @@ func TestProcessUnixNewlineInPath(t *testing.T) {
 	assert.Equal(t, "12346", ret[1].inode)
 }
 
+func TestConnectionsInode(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+
+	port := uint32(listener.Addr().(*net.TCPAddr).Port)
+	connections, err := Connections("tcp")
+	require.NoError(t, err)
+
+	for _, connection := range connections {
+		if connection.Laddr.Port == port {
+			assert.NotZero(t, connection.Inode)
+			return
+		}
+	}
+	t.Fatalf("listener on port %d not found", port)
+}
+
 func TestConnectionsMax(t *testing.T) {
 	if os.Getenv("CI") != "" {
 		t.Skip("Skip CI")

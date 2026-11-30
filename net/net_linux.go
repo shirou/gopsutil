@@ -463,6 +463,9 @@ func statsFromInodesWithContext(ctx context.Context, root string, pid int32, tma
 				Status: c.status,
 				Pid:    c.pid,
 			}
+			if inode, err := strconv.ParseUint(c.inode, 10, 64); err == nil {
+				conn.Inode = inode
+			}
 			if c.pid == 0 {
 				conn.Pid = c.boundPid
 			} else {

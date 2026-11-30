@@ -40,6 +40,7 @@ type ConnectionStat struct {
 	Status string  `json:"status"`
 	Uids   []int32 `json:"uids"`
 	Pid    int32   `json:"pid"`
+	Inode  uint64  `json:"inode,omitempty"`
 }
 
 // System wide stats about different network protocols
