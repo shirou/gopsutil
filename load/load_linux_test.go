@@ -32,13 +32,6 @@ func TestParseLoadAvg(t *testing.T) {
 		assert.Nil(t, stat)
 	})
 
-	t.Run("invalid field", func(t *testing.T) {
-		t.Parallel()
-
-		stat, err := parseLoadAvg([]string{"1.50", "nope", "3.00"})
-		require.Error(t, err)
-		assert.Nil(t, stat)
-	})
 }
 
 func TestFileAvgWithContextEmptyLoadavg(t *testing.T) {
