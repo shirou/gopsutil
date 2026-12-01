@@ -4,6 +4,9 @@
 package load
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,4 +39,14 @@ func TestParseLoadAvg(t *testing.T) {
 		require.Error(t, err)
 		assert.Nil(t, stat)
 	})
+}
+
+func TestFileAvgWithContextEmptyLoadavg(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "loadavg"), nil, 0o644))
+	t.Setenv("HOST_PROC", dir)
+
+	stat, err := fileAvgWithContext(context.Background())
+	require.ErrorContains(t, err, "expected at least 3 fields")
+	assert.Nil(t, stat)
 }
