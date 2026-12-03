@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/shirou/gopsutil/v4/internal/common"
 )
 
@@ -126,17 +128,17 @@ func bosRteLevelWithContext(ctx context.Context) (version, release, mod, fix int
 
 // Much of this function could be static. However, to be future proofed, I've made it call the OS for the information in all instances.
 func PlatformInformationWithContext(ctx context.Context) (platform, family, version string, err error) {
-	// Set the platform (which should always, and only be, "AIX") from `uname -s`
-	out, err := getInvoker().CommandWithContext(ctx, "uname", "-s")
-	if err != nil {
+	// Set the platform (which should always, and only be, "AIX") from uname(2)
+	var utsname unix.Utsname
+	if err := unix.Uname(&utsname); err != nil {
 		return "", "", "", err
 	}
-	platform = strings.TrimRight(string(out), "\n")
+	platform = unix.ByteSliceToString(utsname.Sysname[:])
 
 	// Set the family
-	family = strings.TrimRight(string(out), "\n")
+	family = platform
 
-	// Same as oslevel, e.g. "7.3.0.0".
+	// Derive the base release from bos.rte, e.g. "7.3.0.0".
 	ver, rel, _, _, _, err := bosRteLevelWithContext(ctx)
 	if err != nil {
 		return "", "", "", err
@@ -147,8 +149,8 @@ func PlatformInformationWithContext(ctx context.Context) (platform, family, vers
 }
 
 func KernelVersionWithContext(ctx context.Context) (version string, err error) {
-	// Same as oslevel -s, e.g. "7300-02-02-2419": base level, technology
-	// level, service pack and build date of bos.rte.
+	// Format the bos.rte fileset level and build date, e.g. "7300-02-02-2419".
+	// This can differ from oslevel -s, which checks multiple installed filesets.
 	ver, rel, mod, fix, build, err := bosRteLevelWithContext(ctx)
 	if err != nil {
 		return "", err

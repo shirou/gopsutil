@@ -34,6 +34,7 @@ func (i fakeInvoker) CommandWithContext(_ context.Context, name string, arg ...s
 }
 
 func setTestInvoker(t *testing.T, outputs map[string][]byte) {
+	t.Helper()
 	testInvoker = fakeInvoker{outputs: outputs}
 	t.Cleanup(func() { testInvoker = nil })
 }
@@ -56,7 +57,6 @@ func TestUptimeWithContext(t *testing.T) {
 
 func TestPlatformInformationWithContext(t *testing.T) {
 	setTestInvoker(t, map[string][]byte{
-		"uname -s":           []byte("AIX\n"),
 		"lslpp -Lqc bos.rte": []byte("bos:bos.rte:7.3.2.2: : :C:F:Base Operating System Runtime: : : : : : :0:0:/:2419\n"),
 	})
 
@@ -80,7 +80,6 @@ func TestKernelVersionWithContext(t *testing.T) {
 func TestPlatformInformationWithContextInvalidOutput(t *testing.T) {
 	// Short/missing fields in lslpp output should result in an error
 	setTestInvoker(t, map[string][]byte{
-		"uname -s":           []byte("AIX\n"),
 		"lslpp -Lqc bos.rte": []byte("bos:bos.rte:7.3.2.2\n"),
 	})
 

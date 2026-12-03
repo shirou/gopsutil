@@ -5,10 +5,14 @@ package disk
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/shirou/gopsutil/v4/common"
 )
 
 func Test_parseFieldsOnMountinfo(t *testing.T) {
@@ -136,6 +140,43 @@ func Test_parseFieldsOnMountinfo_issue2100(t *testing.T) {
 	assert.Equal(t, expected, actual)
 }
 
+// Test_parseFieldsOnMountinfo_escapedMountpoint checks that the octal escapes
+// the kernel writes for space, tab, newline and backslash (see mangle() in
+// fs/proc_namespace.c and getmntent(3)) are decoded, and that any other byte,
+// including '"' and non-UTF-8 bytes, is kept as is.
+func Test_parseFieldsOnMountinfo_escapedMountpoint(t *testing.T) {
+	lines := []string{
+		`36 35 8:1 / /mnt/my\040disk rw - ext4 /dev/sda1 rw`,
+		`37 35 8:2 / /mnt/tab\011and\134backslash rw - ext4 /dev/sda2 rw`,
+		`38 35 8:3 / /mnt/"quoted"\040dir rw - ext4 /dev/sda3 rw`,
+		"39 35 8:4 / /mnt/caf\xe9 rw - ext4 /dev/sda4 rw",
+	}
+
+	actual, err := parseFieldsOnMountinfo(context.Background(), lines, true, nil, "")
+	require.NoError(t, err)
+
+	expected := []string{
+		"/mnt/my disk",
+		"/mnt/tab\tand\\backslash",
+		`/mnt/"quoted" dir`,
+		"/mnt/caf\xe9",
+	}
+	require.Len(t, actual, len(expected))
+	for i, want := range expected {
+		assert.Equalf(t, want, actual[i].Mountpoint, "line %q", lines[i])
+	}
+}
+
+func Test_parseFieldsOnMounts_escapedMountpoint(t *testing.T) {
+	lines := []string{
+		`/dev/sda1 /mnt/"quoted"\040dir ext4 rw 0 0`,
+	}
+
+	actual := parseFieldsOnMounts(lines, true, nil)
+	require.Len(t, actual, 1)
+	assert.Equal(t, `/mnt/"quoted" dir`, actual[0].Mountpoint)
+}
+
 func Test_parseFieldsOnMounts(t *testing.T) {
 	fs := []string{"sysfs", "tmpfs"}
 
@@ -200,4 +241,38 @@ func TestGetDeviceName(t *testing.T) {
 			assert.Equal(t, tc.expected, actual)
 		})
 	}
+}
+
+// TestIOCountersSerialLabelWithoutDevNode checks that serial and label are read from
+// udev using the major/minor already present in /proc/diskstats, without
+// statting the device node. SELinux-confined containers deny that stat.
+func TestIOCountersSerialLabelWithoutDevNode(t *testing.T) {
+	root := t.TempDir()
+	procDir := filepath.Join(root, "proc")
+	sysDir := filepath.Join(root, "sys")
+	devDir := filepath.Join(root, "dev")
+	runDir := filepath.Join(root, "run")
+	require.NoError(t, os.MkdirAll(procDir, 0o755))
+	require.NoError(t, os.MkdirAll(sysDir, 0o755))
+	require.NoError(t, os.MkdirAll(devDir, 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(runDir, "udev", "data"), 0o755))
+
+	// major 8, minor 0, nonzero counters, 14+ fields. dev/sda is not created.
+	diskstats := "   8       0 sda 1 0 2 0 3 0 4 0 0 5 6 0 0 0 0\n"
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "diskstats"), []byte(diskstats), 0o600))
+	udev := "E:ID_SERIAL=TEST_SERIAL\nE:ID_FS_LABEL=TEST_LABEL\n"
+	require.NoError(t, os.WriteFile(filepath.Join(runDir, "udev", "data", "b8:0"), []byte(udev), 0o600))
+
+	ctx := context.WithValue(context.Background(), common.EnvKey, common.EnvMap{
+		common.HostProcEnvKey: procDir,
+		common.HostSysEnvKey:  sysDir,
+		common.HostDevEnvKey:  devDir,
+		common.HostRunEnvKey:  runDir,
+	})
+
+	counters, err := IOCountersWithContext(ctx)
+	require.NoError(t, err)
+	require.Contains(t, counters, "sda")
+	assert.Equal(t, "TEST_SERIAL", counters["sda"].SerialNumber)
+	assert.Equal(t, "TEST_LABEL", counters["sda"].Label)
 }

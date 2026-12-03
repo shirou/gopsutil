@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -119,6 +120,56 @@ func TestGetProcInodesAll(t *testing.T) {
 	assert.NotEmpty(t, v)
 }
 
+func TestProcessUnixPathsWithWhitespace(t *testing.T) {
+	paths := []string{
+		"",
+		"/run/socket.sock",
+		"/run/socket with spaces.sock",
+		"/run/socket  with  repeated spaces.sock",
+		"/run/socket\twith\ttabs.sock",
+		" leading and trailing spaces ",
+		"   ",
+		"@abstract socket with spaces",
+	}
+	var contents strings.Builder
+	contents.WriteString("Num       RefCount Protocol Flags    Type St Inode Path\n")
+	for i, path := range paths {
+		fmt.Fprintf(&contents, "0000000000000000: 00000002 00000000 00010000 0001 01 %5d", i+1)
+		if path != "" {
+			contents.WriteByte(' ')
+			contents.WriteString(path)
+		}
+		contents.WriteByte('\n')
+	}
+	file := filepath.Join(t.TempDir(), "unix")
+	require.NoError(t, os.WriteFile(file, []byte(contents.String()), 0o600))
+
+	connections, err := processUnix(file, kindUNIX, map[string][]inodeMap{}, 0)
+	require.NoError(t, err)
+	require.Len(t, connections, len(paths))
+	for i, path := range paths {
+		assert.Equal(t, path, connections[i].path)
+		assert.Equal(t, path, connections[i].laddr.IP)
+	}
+}
+
+func TestProcessUnixNewlineInPath(t *testing.T) {
+	// The kernel prints socket paths verbatim, so a socket bound to an
+	// abstract name containing a newline adds an unparsable line.
+	contents := "Num       RefCount Protocol Flags    Type St Inode Path\n" +
+		"0000000000000000: 00000002 00000000 00010000 0001 01 12345 /run/a.sock\n" +
+		"0000000000000000: 00000002 00000000 00010000 0001 01 12346 @x\n" +
+		"0: 0 0 0 zz 01 1\n"
+	path := filepath.Join(t.TempDir(), "unix")
+	require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
+
+	ret, err := processUnix(path, kindUNIX, map[string][]inodeMap{}, 0)
+	require.NoError(t, err)
+	require.Len(t, ret, 2)
+	assert.Equal(t, "/run/a.sock", ret[0].path)
+	assert.Equal(t, "12346", ret[1].inode)
+}
+
 func TestConnectionsMax(t *testing.T) {
 	if os.Getenv("CI") != "" {
 		t.Skip("Skip CI")
@@ -154,10 +205,6 @@ func TestDecodeAddress(t *testing.T) {
 		"0100007F:BLAH": {
 			Error: true,
 		},
-		"0085002452100113070057A13F025401:0035": {
-			IP:   "2400:8500:1301:1052:a157:7:154:23f",
-			Port: 53,
-		},
 		"00855210011307F025401:0035": {
 			Error: true,
 		},
@@ -171,6 +218,10 @@ func TestDecodeAddress(t *testing.T) {
 			IP:   "127.0.0.1",
 			Port: 53698,
 		}
+		addr["0085002452100113070057A13F025401:0035"] = AddrTest{
+			IP:   "2400:8500:1301:1052:a157:7:154:23f",
+			Port: 53,
+		}
 	} else {
 		addr["0A000005:0016"] = AddrTest{
 			IP:   "10.0.0.5",
@@ -179,6 +230,10 @@ func TestDecodeAddress(t *testing.T) {
 		addr["7F000001:D1C2"] = AddrTest{
 			IP:   "127.0.0.1",
 			Port: 53698,
+		}
+		addr["2400850013011052A15700070154023F:0035"] = AddrTest{
+			IP:   "2400:8500:1301:1052:a157:7:154:23f",
+			Port: 53,
 		}
 	}
 
