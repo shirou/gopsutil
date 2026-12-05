@@ -379,7 +379,10 @@ func (p *Process) CPUPercentWithContext(ctx context.Context) (float64, error) {
 		return 0, nil
 	}
 
-	return 100 * cput.Total() / totalTime, nil
+	// Iowait on a process is Linux delayacct_blkio_ticks, not CPU time.
+	// Total() adds it, so a disk-wait process was reported as busy.
+	// Percent() already counts only user and system.
+	return 100 * (cput.User + cput.System) / totalTime, nil
 }
 
 // Groups returns all group IDs(include supplementary groups) of the process as a slice of the int
