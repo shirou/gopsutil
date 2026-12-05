@@ -379,9 +379,7 @@ func (p *Process) CPUPercentWithContext(ctx context.Context) (float64, error) {
 		return 0, nil
 	}
 
-	// Iowait on a process is Linux delayacct_blkio_ticks, not CPU time.
-	// Total() adds it, so a disk-wait process was reported as busy.
-	// Percent() already counts only user and system.
+	// Not Total(): Iowait of a process is block I/O delay, not CPU time.
 	return 100 * (cput.User + cput.System) / totalTime, nil
 }
 

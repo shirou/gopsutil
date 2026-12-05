@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -383,39 +384,47 @@ func TestNiceFromStat(t *testing.T) {
 
 func TestCPUPercentExcludesBlockIODelay(t *testing.T) {
 	const pid = 4243
+	const userTicks, systemTicks, blockDelayTicks = 1500, 500, 50000
+	const uptimeSec = 1000        // the host booted this many seconds ago
+	const startAfterBootSec = 900 // the process started this long after boot
+	const lifeSec = uptimeSec - startAfterBootSec
 
-	// Boot time lookup fails in this empty HOST_PROC and is ignored, so the
-	// create time is the starttime field measured from the epoch.
-	age := 10 * time.Second
-	startTicks := uint64(time.Now().Add(-age).UnixMilli()) * uint64(clockTicks) / 1000
-	const userTicks = 100
-	const systemTicks = 100
-	const blockDelayTicks = 5000
+	// The fake clock does not move during the test, so the process life is
+	// exactly lifeSec.
+	synctest.Test(t, func(t *testing.T) {
+		// BootTime reads btime in stat, or uptime inside a docker or lxc guest.
+		dir := t.TempDir()
+		btime := strconv.FormatInt(time.Now().Unix()-uptimeSec, 10)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "stat"), []byte("btime "+btime+"\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "uptime"), []byte(strconv.Itoa(uptimeSec)+".00 0.00\n"), 0o600))
 
-	fields := make([]string, 50)
-	for i := range fields {
-		fields[i] = "0"
-	}
-	fields[0] = "S"                                 // field 3, state
-	fields[11] = strconv.Itoa(userTicks)            // field 14, utime
-	fields[12] = strconv.Itoa(systemTicks)          // field 15, stime
-	fields[19] = strconv.FormatUint(startTicks, 10) // field 22, starttime
-	fields[39] = strconv.Itoa(blockDelayTicks)      // field 42, delayacct_blkio_ticks
+		fields := make([]string, 50)
+		for i := range fields {
+			fields[i] = "0"
+		}
+		fields[0] = "S"                                                // field 3, state
+		fields[11] = strconv.Itoa(userTicks)                           // field 14, utime
+		fields[12] = strconv.Itoa(systemTicks)                         // field 15, stime
+		fields[19] = strconv.Itoa(startAfterBootSec * int(clockTicks)) // field 22, starttime
+		fields[39] = strconv.Itoa(blockDelayTicks)                     // field 42, delayacct_blkio_ticks
 
-	dir := t.TempDir()
-	pidDir := filepath.Join(dir, strconv.Itoa(pid))
-	require.NoError(t, os.MkdirAll(pidDir, 0o750))
-	stat := strconv.Itoa(pid) + " (blocked) " + strings.Join(fields, " ") + "\n"
-	require.NoError(t, os.WriteFile(filepath.Join(pidDir, "stat"), []byte(stat), 0o600))
-	t.Setenv("HOST_PROC", dir)
+		pidDir := filepath.Join(dir, strconv.Itoa(pid))
+		require.NoError(t, os.MkdirAll(pidDir, 0o750))
+		stat := strconv.Itoa(pid) + " (blocked) " + strings.Join(fields, " ") + "\n"
+		require.NoError(t, os.WriteFile(filepath.Join(pidDir, "stat"), []byte(stat), 0o600))
+		t.Setenv("HOST_PROC", dir)
 
-	p := &Process{Pid: pid}
-	got, err := p.CPUPercentWithContext(context.Background())
-	require.NoError(t, err)
+		p := &Process{Pid: pid}
+		// The block I/O delay is read, so the next check means something.
+		times, err := p.TimesWithContext(t.Context())
+		require.NoError(t, err)
+		assert.InDelta(t, float64(blockDelayTicks)/float64(clockTicks), times.Iowait, 1e-9)
 
-	cpuSeconds := float64(userTicks+systemTicks) / float64(clockTicks)
-	want := 100 * cpuSeconds / age.Seconds()
-	assert.InDelta(t, want, got, 2.0)
+		got, err := p.CPUPercentWithContext(t.Context())
+		require.NoError(t, err)
+		cpuSec := float64(userTicks+systemTicks) / float64(clockTicks)
+		assert.InDelta(t, 100*cpuSec/lifeSec, got, 1e-9)
+	})
 }
 
 func TestProcessMemoryMaps(t *testing.T) {
