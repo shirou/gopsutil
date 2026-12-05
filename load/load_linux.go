@@ -47,12 +47,16 @@ func fileAvgWithContext(ctx context.Context) (*AvgStat, error) {
 		return nil, err
 	}
 
-	return parseLoadAvg(values)
+	stat, err := parseLoadAvg(values)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", common.HostProcWithContext(ctx, "loadavg"), err)
+	}
+	return stat, nil
 }
 
 func parseLoadAvg(values []string) (*AvgStat, error) {
 	if len(values) < 3 {
-		return nil, fmt.Errorf("loadavg: expected at least 3 fields, got %d", len(values))
+		return nil, fmt.Errorf("expected at least 3 fields, got %d", len(values))
 	}
 
 	load1, err := strconv.ParseFloat(values[0], 64)
