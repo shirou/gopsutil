@@ -5,6 +5,7 @@ package sensors
 
 import (
 	"context"
+	"math"
 	"sync"
 	"unsafe"
 
@@ -14,6 +15,9 @@ import (
 const (
 	kHIDPageAppleVendor                  = 0xff00
 	kHIDPageAppleVendorTemperatureSensor = 5
+
+	// absoluteZeroCelsius is the lowest temperature that can be measured.
+	absoluteZeroCelsius = -273.15
 )
 
 // Keep IOKit and CoreFoundation libraries open for the process lifetime.
@@ -93,6 +97,12 @@ func (ta *temperatureArm) getSensors(system, sensors unsafe.Pointer) []Temperatu
 		temp := ta.iokit.IOHIDEventGetFloatValue(uintptr(event), ioHIDEventFieldBase(common.KIOHIDEventTypeTemperature))
 		ta.cf.CFRelease(uintptr(event))
 
+		// Some sensors, for example the "PMU tdev" ones, report a value of
+		// about -9200 when they have no reading. Skip those.
+		if !isValidTemperature(temp) {
+			continue
+		}
+
 		nameRef := ta.iokit.IOHIDServiceClientCopyProperty(uintptr(sc), uintptr(str))
 		if nameRef != nil {
 			buf := common.NewCStr(common.GetCFStringBufLengthForUTF8(ta.cf.CFStringGetLength(uintptr(nameRef))))
@@ -138,6 +148,12 @@ func (ta *temperatureArm) matching(page, usage int32) unsafe.Pointer {
 	return ta.cf.CFDictionaryCreate(common.KCFAllocatorDefault, &keys[0], &values[0], 2,
 		kCFTypeDictionaryKeyCallBacks,
 		kCFTypeDictionaryValueCallBacks)
+}
+
+// isValidTemperature reports whether temp, in degrees Celsius, can be a real
+// reading.
+func isValidTemperature(temp float64) bool {
+	return !math.IsNaN(temp) && temp >= absoluteZeroCelsius
 }
 
 func ioHIDEventFieldBase(i int32) int32 {
