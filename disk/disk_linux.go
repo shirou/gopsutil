@@ -663,9 +663,10 @@ func serialNumberFromDevNum(ctx context.Context, major, minor uint32) (string, e
 	devicePath = filepath.Join(devicePath, "device")
 	model, _ := os.ReadFile(filepath.Join(devicePath, "model"))
 	serial, _ := os.ReadFile(filepath.Join(devicePath, "serial"))
-	// sysfs model and serial files end with a newline.
-	modelStr := strings.TrimSpace(string(model))
-	serialStr := strings.TrimSpace(string(serial))
+	// Handle whitespace like udev_replace_whitespace(), which ata_id uses for
+	// ID_SERIAL: trim each part and replace each inner run with one '_'.
+	modelStr := strings.Join(strings.Fields(string(model)), "_")
+	serialStr := strings.Join(strings.Fields(string(serial)), "_")
 	if modelStr != "" && serialStr != "" {
 		return modelStr + "_" + serialStr, nil
 	}

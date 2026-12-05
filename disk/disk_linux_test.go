@@ -345,8 +345,8 @@ func TestSerialNumberFromSysfs(t *testing.T) {
 	} {
 		diskDir := filepath.Join(sysDir, "devices", "host0", "block", disk.name)
 		require.NoError(t, os.MkdirAll(filepath.Join(diskDir, "device"), 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "model"), []byte("M-"+disk.name+"\n"), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "serial"), []byte("S-"+disk.name+"\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "model"), []byte("M "+disk.name+"    \n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "serial"), []byte(" S  "+disk.name+"\n"), 0o600))
 		require.NoError(t, os.MkdirAll(filepath.Join(diskDir, disk.partition), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(diskDir, disk.partition, "partition"), []byte("1\n"), 0o600))
 		linksDir := filepath.Join(sysDir, "dev", "block")
@@ -359,7 +359,7 @@ func TestSerialNumberFromSysfs(t *testing.T) {
 		common.HostRunEnvKey: t.TempDir(),
 	})
 	for minor, want := range map[uint32]string{
-		0: "M-sda_S-sda", 1: "M-sda_S-sda", 16: "M-sdb_S-sdb", 17: "M-sdb_S-sdb",
+		0: "M_sda_S_sda", 1: "M_sda_S_sda", 16: "M_sdb_S_sdb", 17: "M_sdb_S_sdb",
 	} {
 		got, err := serialNumberFromDevNum(ctx, 8, minor)
 		require.NoError(t, err)
