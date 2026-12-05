@@ -663,8 +663,11 @@ func serialNumberFromDevNum(ctx context.Context, major, minor uint32) (string, e
 	devicePath = filepath.Join(devicePath, "device")
 	model, _ := os.ReadFile(filepath.Join(devicePath, "model"))
 	serial, _ := os.ReadFile(filepath.Join(devicePath, "serial"))
-	if len(model) > 0 && len(serial) > 0 {
-		return fmt.Sprintf("%s_%s", string(model), string(serial)), nil
+	// sysfs model and serial files end with a newline.
+	modelStr := strings.TrimSpace(string(model))
+	serialStr := strings.TrimSpace(string(serial))
+	if modelStr != "" && serialStr != "" {
+		return modelStr + "_" + serialStr, nil
 	}
 	return "", nil
 }

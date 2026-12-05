@@ -345,8 +345,8 @@ func TestSerialNumberFromSysfs(t *testing.T) {
 	} {
 		diskDir := filepath.Join(sysDir, "devices", "host0", "block", disk.name)
 		require.NoError(t, os.MkdirAll(filepath.Join(diskDir, "device"), 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "model"), []byte("M-"+disk.name), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "serial"), []byte("S-"+disk.name), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "model"), []byte("M-"+disk.name+"\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(diskDir, "device", "serial"), []byte("S-"+disk.name+"\n"), 0o600))
 		require.NoError(t, os.MkdirAll(filepath.Join(diskDir, disk.partition), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(diskDir, disk.partition, "partition"), []byte("1\n"), 0o600))
 		linksDir := filepath.Join(sysDir, "dev", "block")
