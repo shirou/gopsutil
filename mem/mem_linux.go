@@ -436,15 +436,18 @@ func calculateAvailVmem(ctx context.Context, ret *VirtualMemoryStat, retEx *ExVi
 
 	watermarkLow *= pagesize
 
-	availMemory := ret.Free - watermarkLow
+	// Free drops below the low watermark under memory pressure, which is when
+	// Available matters. The algorithm clamps the difference at zero, but these
+	// are uint64, so it has to be done before the subtraction: a "< 0" check
+	// afterwards can never be true.
+	var availMemory uint64
+	if ret.Free > watermarkLow {
+		availMemory = ret.Free - watermarkLow
+	}
 	pageCache := retEx.ActiveFile + retEx.InactiveFile
 	pageCache -= uint64(math.Min(float64(pageCache/2), float64(watermarkLow)))
 	availMemory += pageCache
 	availMemory += ret.Sreclaimable - uint64(math.Min(float64(ret.Sreclaimable/2.0), float64(watermarkLow)))
-
-	if availMemory < 0 {
-		availMemory = 0
-	}
 
 	return availMemory
 }
