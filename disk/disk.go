@@ -99,7 +99,7 @@ func SerialNumber(name string) (string, error) {
 }
 
 // Label returns label of given device or empty string on error.
-// Name of device is expected, eg. /dev/sda
+// A bare device name is expected, eg. sda
 // Supports label based on devicemapper name
 // See https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-block-dm
 func Label(name string) (string, error) {
