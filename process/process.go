@@ -39,6 +39,7 @@ type Process struct {
 	memInfo        *MemoryInfoStat
 	sigInfo        *SignalInfoStat
 	createTime     int64
+	startTime      uint64
 
 	lastCPUTimes *cpu.TimesStat
 	lastCPUTime  time.Time
@@ -306,7 +307,17 @@ func (p *Process) IsRunningWithContext(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return createTime == createTime2, nil
+	return p.isSameProcess(p2, createTime, createTime2), nil
+}
+
+func (p *Process) isSameProcess(p2 *Process, createTime, createTime2 int64) bool {
+	// startTime is measured in clock ticks since boot, so it is stable across
+	// wall-clock adjustments. Fall back to createTime on platforms that do not
+	// expose a start time.
+	if p.startTime != 0 && p2.startTime != 0 {
+		return p.startTime == p2.startTime
+	}
+	return createTime == createTime2
 }
 
 // CreateTime returns created time of the process in milliseconds since the epoch, in UTC.
