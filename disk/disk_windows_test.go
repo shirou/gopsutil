@@ -4,11 +4,46 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/windows"
 )
+
+func TestOpenIOCounterDevice(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+	// Without FILE_FLAG_BACKUP_SEMANTICS, CreateFile returns ACCESS_DENIED for
+	// a directory. No virtual drive or special permissions are needed.
+	missingFile := filepath.Join(dir, "missing")
+	missingPath := filepath.Join(missingFile, "child")
+	for _, tc := range []struct {
+		name string
+		path string
+		all  bool
+		open bool
+		err  error
+	}{
+		{"all/denied", dir, true, false, nil},
+		{"named/denied", dir, false, false, windows.ERROR_ACCESS_DENIED},
+		{"all/missing_file", missingFile, true, false, nil},
+		{"all/missing_path", missingPath, true, false, windows.ERROR_PATH_NOT_FOUND},
+		{"named/readable", file, false, true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, err := openIOCounterDevice(tc.path, tc.all)
+			if h != windows.InvalidHandle {
+				t.Cleanup(func() { assert.NoError(t, windows.CloseHandle(h)) })
+			}
+			assert.ErrorIs(t, err, tc.err)
+			assert.Equal(t, tc.open, h != windows.InvalidHandle)
+		})
+	}
+}
 
 func TestGetLogicalDrives(t *testing.T) {
 	// Create a virtual drive using subst to ensure multiple drives exist
