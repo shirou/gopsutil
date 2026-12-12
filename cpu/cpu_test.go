@@ -14,16 +14,16 @@ import (
 	"github.com/shirou/gopsutil/v4/internal/common"
 )
 
-func TestGetAllBusyKeepsIrqSeparateExceptOnWindows(t *testing.T) {
-	total, busy := getAllBusy(TimesStat{User: 1, System: 1, Idle: 1, Irq: 1})
+func TestGetAllBusyIrq(t *testing.T) {
+	// On Windows, System is kernel time minus idle and already includes Irq.
+	total, busy := getAllBusy(TimesStat{User: 1, System: 2, Idle: 1, Irq: 1})
 	if runtime.GOOS == "windows" {
-		// System already includes Irq on Windows.
-		assert.InDelta(t, 3.0, total, 1e-9)
-		assert.InDelta(t, 2.0, busy, 1e-9)
+		assert.InDelta(t, 4.0, total, 1e-9)
+		assert.InDelta(t, 3.0, busy, 1e-9)
 		return
 	}
-	assert.InDelta(t, 4.0, total, 1e-9)
-	assert.InDelta(t, 3.0, busy, 1e-9)
+	assert.InDelta(t, 5.0, total, 1e-9)
+	assert.InDelta(t, 4.0, busy, 1e-9)
 }
 
 func TestTimes(t *testing.T) {
