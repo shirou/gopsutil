@@ -92,8 +92,10 @@ const (
 
 const (
 	kAffinitySize = unsafe.Sizeof(int(0))
+	// A processor group is one affinity mask wide: 64 logical processors
+	// on 64-bit Windows, 32 on 32-bit.
 	// https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/interrupt-affinity-and-priority
-	maxLogicalProcessorsPerGroup = uint32(unsafe.Sizeof(kAffinitySize * 8))
+	maxLogicalProcessorsPerGroup = uint32(kAffinitySize * 8)
 	// https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ne-wdm-power_information_level
 	processorInformation = 11
 )
