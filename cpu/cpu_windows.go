@@ -91,11 +91,6 @@ const (
 )
 
 const (
-	kAffinitySize = unsafe.Sizeof(int(0))
-	// A processor group is one affinity mask wide: 64 logical processors
-	// on 64-bit Windows, 32 on 32-bit.
-	// https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/interrupt-affinity-and-priority
-	maxLogicalProcessorsPerGroup = uint32(kAffinitySize * 8)
 	// https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ne-wdm-power_information_level
 	processorInformation = 11
 )
@@ -247,6 +242,28 @@ func getProcessorPowerInformation(ctx context.Context) ([]processorPowerInformat
 	return ppis, nil
 }
 
+func processorGroupOffsets() ([]int, error) {
+	r, _, err := procGetActiveProcessorGroupCount.Call()
+	if r == 0 {
+		return nil, fmt.Errorf("GetActiveProcessorGroupCount returned 0: %w", err)
+	}
+	counts := make([]uint32, uint16(r))
+	for g := range counts {
+		counts[g] = windows.GetActiveProcessorCount(uint16(g))
+	}
+	return groupOffsets(counts), nil
+}
+
+func groupOffsets(counts []uint32) []int {
+	offsets := make([]int, len(counts))
+	next := 0
+	for g, n := range counts {
+		offsets[g] = next
+		next += int(n)
+	}
+	return offsets
+}
+
 func InfoWithContext(ctx context.Context) ([]InfoStat, error) {
 	var ret []InfoStat
 	processorPackages, err := getSystemLogicalProcessorInformationEx(relationProcessorPackage)
@@ -264,6 +281,11 @@ func InfoWithContext(ctx context.Context) ([]InfoStat, error) {
 		return ret, smBIOSErr
 	}
 
+	offsets, offsetErr := processorGroupOffsets()
+	if offsetErr != nil {
+		return nil, offsetErr
+	}
+
 	for i, pkg := range processorPackages {
 		logicalCount := 0
 		maxMhz := 0
@@ -273,8 +295,11 @@ func InfoWithContext(ctx context.Context) ([]InfoStat, error) {
 		for _, ga := range pkg.processor.groupMask {
 			g := int(ga.group)
 			forEachSetBit64(uint64(ga.mask), func(bit int) {
+				if g < 0 || g >= len(offsets) {
+					return
+				}
 				// the global logical processor label
-				globalLpl := g*int(maxLogicalProcessorsPerGroup) + bit
+				globalLpl := offsets[g] + bit
 				if globalLpl >= 0 && globalLpl < len(ppis) {
 					logicalCount++
 					m := int(ppis[globalLpl].maxMhz)

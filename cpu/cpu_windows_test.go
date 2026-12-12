@@ -7,7 +7,6 @@ import (
 	"context"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,9 +18,10 @@ import (
 // calls are actually apart is measured rather than assumed.
 const timesTotalSlack = 0.1 // seconds per logical CPU
 
-func TestMaxLogicalProcessorsPerGroupIsAffinityWidth(t *testing.T) {
-	// The bit width of a uintptr, not unsafe.Sizeof of that product.
-	assert.Equal(t, uint32(unsafe.Sizeof(uintptr(0)))*8, maxLogicalProcessorsPerGroup)
+func TestGroupOffsets(t *testing.T) {
+	assert.Equal(t, []int{0}, groupOffsets([]uint32{16}))
+	assert.Equal(t, []int{0, 40}, groupOffsets([]uint32{40, 40}))
+	assert.Equal(t, []int{0, 64, 128}, groupOffsets([]uint32{64, 64, 32}))
 }
 
 // TestPerfInfoMatchesLogicalCount ensures perfInfo() returns one entry per logical
