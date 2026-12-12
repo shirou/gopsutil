@@ -3,7 +3,9 @@ package common
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"reflect"
 	"runtime"
 	"strings"
@@ -137,4 +139,22 @@ func TestGetEnvWithContextOverride(t *testing.T) {
 	ctx := context.WithValue(context.Background(), common.EnvKey, common.EnvMap{common.HostEtcEnvKey: "/foo"})
 	p := HostEtcWithContext(ctx, "mtab")
 	assert.Equalf(t, "/foo/mtab", p, "invalid HostEtc, %s", p)
+}
+
+func TestInvokeCommandWithContextIncludesCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+
+	_, err := Invoke{}.CommandWithContext(context.Background(), "sh", "-c", "exit 7")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "sh -c exit 7") {
+		t.Fatalf("error does not include the command: %v", err)
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("error does not wrap the exit error: %v", err)
+	}
 }
