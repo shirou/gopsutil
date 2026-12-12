@@ -261,6 +261,22 @@ func TestParseSwapsFile_ValidFile(t *testing.T) {
 	}, *stats[1])
 }
 
+func TestParseSwapsFile_EscapedNames(t *testing.T) {
+	// The kernel escapes a space, tab, newline or backslash in a swap file
+	// path as \ooo in /proc/swaps.
+	const escaped = `Filename				Type		Size		Used		Priority
+/swap\040file                          file		2		1		-2
+/mnt/a\011b\134c                       file		4		0		-3
+/swap\04                               file		2		0		-4
+`
+	stats, err := parseSwapsFile(context.Background(), strings.NewReader(escaped))
+	require.NoError(t, err)
+	require.Len(t, stats, 3)
+	assert.Equal(t, "/swap file", stats[0].Name)
+	assert.Equal(t, "/mnt/a\tb\\c", stats[1].Name)
+	assert.Equal(t, `/swap\04`, stats[2].Name)
+}
+
 func TestParseSwapsFile_InvalidFile(t *testing.T) {
 	_, err := parseSwapsFile(context.Background(), strings.NewReader(invalidFile))
 	assert.Error(t, err)

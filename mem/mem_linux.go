@@ -519,7 +519,7 @@ func parseSwapsFile(ctx context.Context, r io.Reader) ([]*SwapDevice, error) {
 		}
 
 		swapDevices = append(swapDevices, &SwapDevice{
-			Name:      fields[nameCol],
+			Name:      unescapeSwapName(fields[nameCol]),
 			UsedBytes: usedKiB * 1024,
 			FreeBytes: (totalKiB - usedKiB) * 1024,
 		})
@@ -530,4 +530,26 @@ func parseSwapsFile(ctx context.Context, r io.Reader) ([]*SwapDevice, error) {
 	}
 
 	return swapDevices, nil
+}
+
+// unescapeSwapName decodes the \ooo octal escapes the kernel writes in
+// /proc/swaps for a space, tab, newline or backslash in a swap file path
+// (for example "/swap\040file" for "/swap file").
+func unescapeSwapName(name string) string {
+	if !strings.Contains(name, `\`) {
+		return name
+	}
+	buf := make([]byte, 0, len(name))
+	for i := 0; i < len(name); i++ {
+		if name[i] == '\\' && i+3 < len(name) &&
+			name[i+1] >= '0' && name[i+1] <= '3' &&
+			name[i+2] >= '0' && name[i+2] <= '7' &&
+			name[i+3] >= '0' && name[i+3] <= '7' {
+			buf = append(buf, (name[i+1]-'0')<<6|(name[i+2]-'0')<<3|(name[i+3]-'0'))
+			i += 3
+			continue
+		}
+		buf = append(buf, name[i])
+	}
+	return string(buf)
 }
