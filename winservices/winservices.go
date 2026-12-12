@@ -29,7 +29,7 @@ type ServiceStatus struct {
 	Win32ExitCode uint32
 }
 
-// NewService create and return a windows Service
+// NewService opens the named service. Call Close to release the handle.
 func NewService(name string) (*Service, error) {
 	// call windows service function need to OpenService handler,
 	// so first call func OpenService to get the specified service handler.
@@ -73,6 +73,9 @@ func (s *Service) QueryServiceConfig() (mgr.Config, error) {
 // QueryServiceConfigWithContext call QueryServiceConfig() and QueryServiceConfig2()
 // implement windows https://msdn.microsoft.com/en-us/library/windows/desktop/ms684932(v=vs.85).aspx
 func (s *Service) QueryServiceConfigWithContext(_ context.Context) (mgr.Config, error) {
+	if err := requireOpen(s != nil && s.srv != nil); err != nil {
+		return mgr.Config{}, err
+	}
 	return s.srv.Config()
 }
 
@@ -83,6 +86,10 @@ func (s *Service) QueryStatus() (ServiceStatus, error) {
 
 // QueryStatusWithContext return the specified name service currentState and ControlsAccepted
 func (s *Service) QueryStatusWithContext(_ context.Context) (ServiceStatus, error) {
+	if err := requireOpen(s != nil && s.srv != nil); err != nil {
+		return ServiceStatus{}, err
+	}
+
 	var p *windows.SERVICE_STATUS_PROCESS
 	var bytesNeeded uint32
 	var buf []byte
@@ -105,7 +112,22 @@ func (s *Service) QueryStatusWithContext(_ context.Context) (ServiceStatus, erro
 	}, nil
 }
 
-// ListServices return all windows service
+// Close releases the handle opened by NewService.
+// It is safe on a nil Service and on a value returned by ListServices.
+func (s *Service) Close() error {
+	if s == nil {
+		return nil
+	}
+	err := releaseOpen(s.srv != nil, s.srv.Close)
+	if err != nil {
+		return err
+	}
+	s.srv = nil
+	return nil
+}
+
+// ListServices returns each service name. The values have no open handle,
+// so query methods return ErrServiceNotOpen. Use NewService to open one.
 // reference to golang.org/x/sys/windows/svc/mgr#ListServices()
 func ListServices() ([]Service, error) {
 	m, err := openSCManager()
