@@ -69,12 +69,29 @@ func GetMountFSTypeWithContext(ctx context.Context, mp string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, p := range parseAIXMount(string(out)) {
-		if p.Mountpoint == mp || p.Device == mp {
-			return p.Fstype, nil
+	return aixMountFSType(string(out), mp), nil
+}
+
+// aixMountFSType returns the vfs of mp in `mount` output. A mount point match
+// wins over a device match. procfs is not skipped here.
+func aixMountFSType(output, mp string) string {
+	var byDevice string
+	for _, line := range strings.Split(output, "\n") {
+		if aixMountSkip(line) {
+			continue
+		}
+		p, ok := parseAIXMountLine(line)
+		if !ok {
+			continue
+		}
+		if p.Mountpoint == mp {
+			return p.Fstype
+		}
+		if byDevice == "" && p.Device == mp {
+			byDevice = p.Fstype
 		}
 	}
-	return "", nil
+	return byDevice
 }
 
 // parseAIXMount reads `mount` with no flags. The dash ruler is wider than the

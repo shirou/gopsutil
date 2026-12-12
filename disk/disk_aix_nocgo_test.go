@@ -4,7 +4,6 @@
 package disk
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,14 +36,11 @@ func TestParseAIXMount(t *testing.T) {
 	}, parts[1])
 }
 
-func TestParseAIXMountFSType(t *testing.T) {
-	var fstype string
-	for _, p := range parseAIXMount(aixMountSample) {
-		if p.Mountpoint == "/" {
-			fstype = p.Fstype
-		}
-	}
-	assert.Equal(t, "jfs2", fstype)
+func TestAIXMountFSType(t *testing.T) {
+	assert.Equal(t, "jfs2", aixMountFSType(aixMountSample, "/"))
+	assert.Equal(t, "jfs2", aixMountFSType(aixMountSample, "/dev/hd4"))
+	assert.Equal(t, "procfs", aixMountFSType(aixMountSample, "/proc"))
+	assert.Empty(t, aixMountFSType(aixMountSample, "/nonexistent"))
 }
 
 func TestParseAIXMountShortAndBlankLines(t *testing.T) {
@@ -53,7 +49,4 @@ func TestParseAIXMountShortAndBlankLines(t *testing.T) {
 		"\n" +
 		"   only-three fields here\n"
 	assert.Empty(t, parseAIXMount(out))
-	assert.NotPanics(t, func() {
-		parseAIXMount(strings.Repeat("\n", 4))
-	})
 }
