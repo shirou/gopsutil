@@ -178,15 +178,16 @@ func NewWin32PerformanceCounter(postName, counterName string) (*Win32Performance
 	)
 	if r != 0 {
 		// The query was opened above. Leaving it open leaks a PDH handle
-		// on every failed SwapMemory or load sample.
-		pdhCloseQuery(counter.Query)
+		// on every SwapMemory call when the counter is missing.
+		closeQuery(counter.Query)
 		return nil, err
 	}
 	return &counter, nil
 }
 
-// pdhCloseQuery releases a query opened by CreateQuery.
-var pdhCloseQuery = func(query windows.Handle) {
+// closeQuery releases a query opened by CreateQuery.
+// It is a variable so that tests can see which query was closed.
+var closeQuery = func(query windows.Handle) {
 	PdhCloseQuery.Call(uintptr(query))
 }
 
