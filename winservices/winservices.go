@@ -13,6 +13,10 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
+// ErrServiceNotOpen is returned by query methods when NewService has not
+// opened the service handle. ListServices returns values in that state.
+var ErrServiceNotOpen = errors.New("service handle is not open")
+
 // Service represent a windows service.
 type Service struct {
 	Name   string
@@ -73,8 +77,8 @@ func (s *Service) QueryServiceConfig() (mgr.Config, error) {
 // QueryServiceConfigWithContext call QueryServiceConfig() and QueryServiceConfig2()
 // implement windows https://msdn.microsoft.com/en-us/library/windows/desktop/ms684932(v=vs.85).aspx
 func (s *Service) QueryServiceConfigWithContext(_ context.Context) (mgr.Config, error) {
-	if err := requireOpen(s != nil && s.srv != nil); err != nil {
-		return mgr.Config{}, err
+	if s == nil || s.srv == nil {
+		return mgr.Config{}, ErrServiceNotOpen
 	}
 	return s.srv.Config()
 }
@@ -86,8 +90,8 @@ func (s *Service) QueryStatus() (ServiceStatus, error) {
 
 // QueryStatusWithContext return the specified name service currentState and ControlsAccepted
 func (s *Service) QueryStatusWithContext(_ context.Context) (ServiceStatus, error) {
-	if err := requireOpen(s != nil && s.srv != nil); err != nil {
-		return ServiceStatus{}, err
+	if s == nil || s.srv == nil {
+		return ServiceStatus{}, ErrServiceNotOpen
 	}
 
 	var p *windows.SERVICE_STATUS_PROCESS
@@ -115,11 +119,10 @@ func (s *Service) QueryStatusWithContext(_ context.Context) (ServiceStatus, erro
 // Close releases the handle opened by NewService.
 // It is safe on a nil Service and on a value returned by ListServices.
 func (s *Service) Close() error {
-	if s == nil {
+	if s == nil || s.srv == nil {
 		return nil
 	}
-	err := releaseOpen(s.srv != nil, s.srv.Close)
-	if err != nil {
+	if err := s.srv.Close(); err != nil {
 		return err
 	}
 	s.srv = nil
