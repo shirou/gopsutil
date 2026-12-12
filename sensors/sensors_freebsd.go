@@ -88,6 +88,36 @@ func TemperaturesWithContext(ctx context.Context) ([]TemperatureStat, error) {
 		})
 	}
 
+	// 3. Intel PCH thermal sensors via dev.pchtherm.%d.temperature (pchtherm(4))
+	for i := 0; ; i++ {
+		// The device node exists even when the sensor is disabled.
+		// In that case the driver adds no temperature sysctl, so skip it.
+		if _, err := unix.Sysctl(fmt.Sprintf("dev.pchtherm.%d.%%driver", i)); err != nil {
+			break
+		}
+		temp, ok := sysctlDeciKelvin(fmt.Sprintf("dev.pchtherm.%d.temperature", i))
+		if !ok {
+			continue
+		}
+
+		var high float64
+		if hot, ok := sysctlDeciKelvin(fmt.Sprintf("dev.pchtherm.%d.pch_hot_level", i)); ok {
+			high = hot
+		}
+
+		var crit float64
+		if ctt, ok := sysctlDeciKelvin(fmt.Sprintf("dev.pchtherm.%d.ctt", i)); ok {
+			crit = ctt
+		}
+
+		ret = append(ret, TemperatureStat{
+			SensorKey:   fmt.Sprintf("pchtherm%d", i),
+			Temperature: temp,
+			High:        high,
+			Critical:    crit,
+		})
+	}
+
 	if len(ret) == 0 {
 		return []TemperatureStat{}, common.ErrNotImplementedError
 	}

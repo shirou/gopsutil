@@ -93,7 +93,7 @@ func TestTemperaturesWithContext_CanceledContext(t *testing.T) {
 func TestTemperaturesWithContext_Live(t *testing.T) {
 	stats, err := TemperaturesWithContext(context.Background())
 	if errors.Is(err, common.ErrNotImplementedError) {
-		t.Skip("No FreeBSD coretemp or acpi_thermal sensors available on host")
+		t.Skip("No FreeBSD coretemp, acpi_thermal or pchtherm sensors available on host")
 	}
 	require.NoError(t, err)
 	assert.NotEmpty(t, stats)
