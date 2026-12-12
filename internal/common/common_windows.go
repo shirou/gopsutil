@@ -177,9 +177,17 @@ func NewWin32PerformanceCounter(postName, counterName string) (*Win32Performance
 		uintptr(unsafe.Pointer(&counter.Counter)),
 	)
 	if r != 0 {
+		// The query was opened above. Leaving it open leaks a PDH handle
+		// on every failed SwapMemory or load sample.
+		pdhCloseQuery(counter.Query)
 		return nil, err
 	}
 	return &counter, nil
+}
+
+// pdhCloseQuery releases a query opened by CreateQuery.
+var pdhCloseQuery = func(query windows.Handle) {
+	PdhCloseQuery.Call(uintptr(query))
 }
 
 func (w *Win32PerformanceCounter) GetValue() (float64, error) {
