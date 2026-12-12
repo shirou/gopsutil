@@ -834,6 +834,34 @@ func (p *Process) fillFromCommWithContext(ctx context.Context) error {
 	return nil
 }
 
+// unescapeStatusName undoes the escaping the kernel applies to the Name
+// field of /proc/(pid)/status: a backslash is written as "\\" and a
+// newline as "\n" (proc_task_name with escape=true). /proc/(pid)/comm
+// holds the raw name, so both sources must agree once decoded.
+func unescapeStatusName(name string) string {
+	if !strings.Contains(name, `\`) {
+		return name
+	}
+	var b strings.Builder
+	b.Grow(len(name))
+	for i := 0; i < len(name); i++ {
+		if name[i] == '\\' && i+1 < len(name) {
+			switch name[i+1] {
+			case '\\':
+				b.WriteByte('\\')
+				i++
+				continue
+			case 'n':
+				b.WriteByte('\n')
+				i++
+				continue
+			}
+		}
+		b.WriteByte(name[i])
+	}
+	return b.String()
+}
+
 // Get various status from /proc/(pid)/status
 func (p *Process) fillFromStatus() error {
 	return p.fillFromStatusWithContext(context.Background())
@@ -858,7 +886,7 @@ func (p *Process) fillFromStatusWithContext(ctx context.Context) error {
 		value := tabParts[1]
 		switch strings.TrimRight(tabParts[0], ":") {
 		case "Name":
-			p.name = strings.Trim(value, " \t")
+			p.name = unescapeStatusName(strings.Trim(value, " \t"))
 			if len(p.name) >= 15 {
 				cmdlineSlice, err := p.CmdlineSliceWithContext(ctx)
 				if err != nil {

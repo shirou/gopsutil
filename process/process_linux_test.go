@@ -492,3 +492,32 @@ func TestProcessMemoryMaps(t *testing.T) {
 
 	require.Equal(t, expected, maps)
 }
+
+func TestNameUnescapesStatusName(t *testing.T) {
+	const pid = 4343
+	dir := t.TempDir()
+	pidDir := filepath.Join(dir, strconv.Itoa(pid))
+	require.NoError(t, os.MkdirAll(pidDir, 0o750))
+	write := func(name, content string) {
+		require.NoError(t, os.WriteFile(filepath.Join(pidDir, name), []byte(content), 0o600))
+	}
+	t.Setenv("HOST_PROC", dir)
+
+	// comm holds the raw name; status escapes a backslash as "\\" and a
+	// newline as "\n". A 15-byte comm is read from status and extended
+	// from cmdline.
+	write("comm", `my\worker-proce`+"\n")
+	write("status", "Name:\t"+`my\\worker-proce`+"\nState:\tS (sleeping)\n")
+	write("cmdline", `/usr/bin/my\worker-process-long`+"\x00--flag\x00")
+	p := &Process{Pid: pid}
+	name, err := p.NameWithContext(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, `my\worker-process-long`, name)
+
+	// Parsing status for other fields must not replace the name with its
+	// escaped form.
+	write("status", "Name:\t"+`a\\b\nc`+"\nState:\tS (sleeping)\n")
+	p = &Process{Pid: pid}
+	require.NoError(t, p.fillFromStatus())
+	assert.Equal(t, "a\\b\nc", p.name)
+}
