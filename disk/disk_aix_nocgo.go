@@ -5,14 +5,12 @@ package disk
 
 import (
 	"context"
-	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/shirou/gopsutil/v4/internal/common"
 )
-
-var startBlank = regexp.MustCompile(`^\s+`)
 
 var ignoreFSType = map[string]bool{"procfs": true}
 
@@ -59,57 +57,11 @@ func IOCountersWithContext(ctx context.Context, names ...string) (map[string]IOC
 }
 
 func PartitionsWithContext(ctx context.Context, _ bool) ([]PartitionStat, error) {
-	var ret []PartitionStat
-
 	out, err := invoke.CommandWithContext(ctx, "mount")
 	if err != nil {
 		return nil, err
 	}
-
-	// parse head lines for column names
-	colidx := make(map[string]int)
-	lines := strings.Split(string(out), "\n")
-	if len(lines) < 3 {
-		return nil, common.ErrNotImplementedError
-	}
-
-	idx := 0
-	start := 0
-	finished := false
-	for pos, ch := range lines[1] {
-		if ch == ' ' && !finished {
-			name := strings.TrimSpace(lines[0][start:pos])
-			colidx[name] = idx
-			finished = true
-		} else if ch == '-' && finished {
-			idx++
-			start = pos
-			finished = false
-		}
-	}
-	name := strings.TrimSpace(lines[0][start:len(lines[1])])
-	colidx[name] = idx
-
-	for idx := 2; idx < len(lines); idx++ {
-		line := lines[idx]
-		if startBlank.MatchString(line) {
-			line = "localhost" + line
-		}
-		p := strings.Fields(line)
-		if len(p) < 5 || ignoreFSType[p[colidx["vfs"]]] {
-			continue
-		}
-		d := PartitionStat{
-			Device:     p[colidx["mounted"]],
-			Mountpoint: p[colidx["mounted over"]],
-			Fstype:     p[colidx["vfs"]],
-			Opts:       strings.Split(p[colidx["options"]], ","),
-		}
-
-		ret = append(ret, d)
-	}
-
-	return ret, nil
+	return parseAIXMount(string(out)), nil
 }
 
 func GetMountFSTypeWithContext(ctx context.Context, mp string) (string, error) {
@@ -117,15 +69,65 @@ func GetMountFSTypeWithContext(ctx context.Context, mp string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
-	// Kind of inefficient, but it works
-	lines := strings.Split(string(out), "\n")
-	for line := 1; line < len(lines); line++ {
-		fields := strings.Fields(lines[line])
-		if strings.TrimSpace(fields[0]) == mp {
-			return fields[2], nil
+	for _, p := range parseAIXMount(string(out)) {
+		if p.Mountpoint == mp || p.Device == mp {
+			return p.Fstype, nil
 		}
 	}
-
 	return "", nil
+}
+
+// parseAIXMount reads `mount` with no flags. The dash ruler is wider than the
+// header, so columns come from fields rather than from slicing that ruler.
+// A node name is present only when the line does not start with whitespace.
+// The date is month, day, and time. Everything after that is the option list.
+func parseAIXMount(output string) []PartitionStat {
+	var ret []PartitionStat
+	for _, line := range strings.Split(output, "\n") {
+		if aixMountSkip(line) {
+			continue
+		}
+		p, ok := parseAIXMountLine(line)
+		if !ok || ignoreFSType[p.Fstype] {
+			continue
+		}
+		ret = append(ret, p)
+	}
+	return ret
+}
+
+func aixMountSkip(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" || strings.Contains(trimmed, "mounted over") {
+		return true
+	}
+	return strings.HasPrefix(trimmed, "-")
+}
+
+func parseAIXMountLine(line string) (PartitionStat, bool) {
+	hasNode := line != "" && !unicode.IsSpace(rune(line[0]))
+	fields := strings.Fields(line)
+	base := 0
+	if hasNode {
+		base = 1
+	}
+	// device, mount, vfs, month, day, time
+	if len(fields) < base+6 {
+		return PartitionStat{}, false
+	}
+	var opts []string
+	if len(fields) > base+6 {
+		for _, opt := range strings.Split(strings.Join(fields[base+6:], " "), ",") {
+			opt = strings.TrimSpace(opt)
+			if opt != "" {
+				opts = append(opts, opt)
+			}
+		}
+	}
+	return PartitionStat{
+		Device:     fields[base],
+		Mountpoint: fields[base+1],
+		Fstype:     fields[base+2],
+		Opts:       opts,
+	}, true
 }
