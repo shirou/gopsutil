@@ -336,6 +336,37 @@ func TestIOCountersSerialLabelWithoutDevNode(t *testing.T) {
 	assert.Equal(t, "TEST_LABEL", counters["sda"].Label)
 }
 
+// TestLabelDeviceName checks that a device name cannot escape the sysfs and
+// /dev roots that Label joins it onto.
+func TestLabelDeviceName(t *testing.T) {
+	root := t.TempDir()
+	sysDir := filepath.Join(root, "sys")
+	devDir := filepath.Join(root, "dev")
+	require.NoError(t, os.MkdirAll(filepath.Join(sysDir, "block", "dm-0", "dm"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(sysDir, "block", "dm-0", "dm", "name"), []byte("vg-lv\n"), 0o600))
+	require.NoError(t, os.MkdirAll(devDir, 0o755))
+	// A dm/name outside the sysfs root, reachable through "../../outside".
+	outside := filepath.Join(root, "outside", "dm")
+	require.NoError(t, os.MkdirAll(outside, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "name"), []byte("outside-the-root\n"), 0o600))
+
+	ctx := context.WithValue(context.Background(), common.EnvKey, common.EnvMap{
+		common.HostSysEnvKey: sysDir,
+		common.HostDevEnvKey: devDir,
+		common.HostRunEnvKey: filepath.Join(root, "run"),
+	})
+
+	label, err := LabelWithContext(ctx, "dm-0")
+	require.NoError(t, err)
+	assert.Equal(t, "vg-lv", label)
+
+	for _, name := range []string{"../../outside", "..", "a/../../outside", "/dev/sda"} {
+		got, err := LabelWithContext(ctx, name)
+		require.Error(t, err, "name %q", name)
+		assert.Empty(t, got, "name %q", name)
+	}
+}
+
 // TestSerialNumberFromSysfs checks the disk-specific fallback without udev data.
 func TestSerialNumberFromSysfs(t *testing.T) {
 	sysDir := filepath.Join(t.TempDir(), "sys")
