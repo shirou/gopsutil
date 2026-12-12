@@ -12,6 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGetAllBusyDoesNotCountInterruptTwice(t *testing.T) {
+	// System is kernel-minus-idle and already includes the 1s of Irq.
+	total, busy := getAllBusy(TimesStat{User: 1, System: 2, Idle: 1, Irq: 1})
+	assert.InDelta(t, 4.0, total, 1e-9)
+	assert.InDelta(t, 3.0, busy, 1e-9)
+}
+
 // timesTotalSlack is the per-logical-CPU margin added on top of the measured
 // wall clock time when comparing cpu-total against the sum of the per-CPU stats.
 // It only has to absorb the counter granularity, since the time the two Times
