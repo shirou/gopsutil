@@ -335,6 +335,11 @@ func (s *SystemLib) MachHostSelf() uint32 {
 	return fn()
 }
 
+func (s *SystemLib) MachPortDeallocate(targetTask, port uint32) int32 {
+	fn := getFunc[MachPortDeallocateFunc](s.library, MachPortDeallocateSym)
+	return fn(targetTask, port)
+}
+
 func (s *SystemLib) MachTaskSelf() uint32 {
 	fn := getFunc[MachTaskSelfFunc](s.library, "mach_task_self")
 	return fn()
@@ -483,20 +488,22 @@ type MachTimeBaseInfo struct {
 type (
 	HostProcessorInfoFunc func(host uint32, flavor int32, outProcessorCount *uint32, outProcessorInfo unsafe.Pointer,
 		outProcessorInfoCnt *uint32) int32
-	HostStatisticsFunc   func(host uint32, flavor int32, hostInfoOut unsafe.Pointer, hostInfoOutCnt *uint32) int32
-	MachHostSelfFunc     func() uint32
-	MachTaskSelfFunc     func() uint32
-	MachTimeBaseInfoFunc func(info unsafe.Pointer) int32
-	VMDeallocateFunc     func(targetTask uint32, vmAddress, vmSize uintptr) int32
+	HostStatisticsFunc     func(host uint32, flavor int32, hostInfoOut unsafe.Pointer, hostInfoOutCnt *uint32) int32
+	MachHostSelfFunc       func() uint32
+	MachPortDeallocateFunc func(targetTask, port uint32) int32
+	MachTaskSelfFunc       func() uint32
+	MachTimeBaseInfoFunc   func(info unsafe.Pointer) int32
+	VMDeallocateFunc       func(targetTask uint32, vmAddress, vmSize uintptr) int32
 )
 
 const (
-	HostProcessorInfoSym = "host_processor_info"
-	HostStatisticsSym    = "host_statistics"
-	MachHostSelfSym      = "mach_host_self"
-	MachTaskSelfSym      = "mach_task_self"
-	MachTimeBaseInfoSym  = "mach_timebase_info"
-	VMDeallocateSym      = "vm_deallocate"
+	HostProcessorInfoSym  = "host_processor_info"
+	HostStatisticsSym     = "host_statistics"
+	MachHostSelfSym       = "mach_host_self"
+	MachPortDeallocateSym = "mach_port_deallocate"
+	MachTaskSelfSym       = "mach_task_self"
+	MachTimeBaseInfoSym   = "mach_timebase_info"
+	VMDeallocateSym       = "vm_deallocate"
 )
 
 const (
