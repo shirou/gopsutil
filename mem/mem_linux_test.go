@@ -151,13 +151,13 @@ var virtualMemoryTests = []struct {
 		},
 	},
 	{
-		// No MemAvailable, and MemFree is below the low watermark summed from
-		// zoneinfo, so calculateAvailVmem has to clamp Free - watermarkLow.
+		// No MemAvailable, and the zoneinfo low watermark is above the whole
+		// availMemory sum, so calculateAvailVmem returns 0 instead of wrapping.
 		"lowwatermark", &VirtualMemoryStat{
 			Total:        1048576 * 1024,
-			Available:    114688 * 1024,
-			Used:         956301312,
-			UsedPercent:  89.0625,
+			Available:    0,
+			Used:         1048576 * 1024,
+			UsedPercent:  100,
 			Free:         16384 * 1024,
 			Active:       196608 * 1024,
 			Inactive:     65536 * 1024,
