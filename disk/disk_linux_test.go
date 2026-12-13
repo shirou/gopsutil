@@ -349,6 +349,10 @@ func TestLabelDeviceName(t *testing.T) {
 	outside := filepath.Join(root, "outside", "dm")
 	require.NoError(t, os.MkdirAll(outside, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "name"), []byte("outside-the-root\n"), 0o600))
+	// A name under a /dev subdirectory, eg. mapper/<name> or disk/by-uuid/<uuid>,
+	// stays inside the roots and must still be looked up.
+	require.NoError(t, os.MkdirAll(filepath.Join(sysDir, "block", "mapper", "vg-lv", "dm"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(sysDir, "block", "mapper", "vg-lv", "dm", "name"), []byte("vg-lv\n"), 0o600))
 
 	ctx := context.WithValue(context.Background(), common.EnvKey, common.EnvMap{
 		common.HostSysEnvKey: sysDir,
@@ -356,9 +360,11 @@ func TestLabelDeviceName(t *testing.T) {
 		common.HostRunEnvKey: filepath.Join(root, "run"),
 	})
 
-	label, err := LabelWithContext(ctx, "dm-0")
-	require.NoError(t, err)
-	assert.Equal(t, "vg-lv", label)
+	for _, name := range []string{"dm-0", "mapper/vg-lv"} {
+		label, err := LabelWithContext(ctx, name)
+		require.NoError(t, err, "name %q", name)
+		assert.Equal(t, "vg-lv", label, "name %q", name)
+	}
 
 	for _, name := range []string{"../../outside", "..", "a/../../outside", "/dev/sda"} {
 		got, err := LabelWithContext(ctx, name)

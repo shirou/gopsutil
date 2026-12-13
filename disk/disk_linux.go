@@ -676,8 +676,8 @@ func serialNumberFromDevNum(ctx context.Context, major, minor uint32) (string, e
 func LabelWithContext(ctx context.Context, name string) (string, error) {
 	// Both lookups below join name onto a base directory, so reject a name
 	// that would resolve outside the sysfs and /dev roots.
-	if strings.ContainsAny(name, `/\`) || strings.Contains(name, "..") {
-		return "", errors.New("invalid device name")
+	if !filepath.IsLocal(name) {
+		return "", fmt.Errorf("invalid device name %q", name)
 	}
 	if label, ok := dmLabel(ctx, name); ok {
 		return label, nil
