@@ -181,10 +181,16 @@ func ProtoCountersWithContext(ctx context.Context, protocols []string) ([]ProtoC
 		}
 
 		// Read header line
+		if len(line) < r+2 {
+			return nil, errors.New(filename + " is not formatted correctly, expected stat names for " + line[:r] + ".")
+		}
 		statNames := strings.Split(line[r+2:], " ")
 
-		// Read data line
+		// Read data line, which must belong to the same protocol
 		i++
+		if i >= linecount || !strings.HasPrefix(lines[i], line[:r+1]) || len(lines[i]) < r+2 {
+			return nil, errors.New(filename + " is not formatted correctly, expected a data line for " + line[:r] + ".")
+		}
 		statValues := strings.Split(lines[i][r+2:], " ")
 		if len(statNames) != len(statValues) {
 			return nil, errors.New(filename + " is not formatted correctly, expected same number of columns.")
