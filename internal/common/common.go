@@ -126,14 +126,16 @@ func ReadLine(filename, prefix string) (string, error) {
 	r := bufio.NewReader(f)
 	for {
 		line, err := r.ReadString('\n')
+		// A last line without a trailing newline comes back together with
+		// io.EOF, so check it before handling the error.
+		if line != "" && strings.HasPrefix(line, prefix) {
+			return line, nil
+		}
 		if err != nil {
 			if err == io.EOF {
 				break
 			}
 			return "", err
-		}
-		if strings.HasPrefix(line, prefix) {
-			return line, nil
 		}
 	}
 
@@ -224,12 +226,14 @@ func ByteToString(orig []byte) string {
 		n = i + 1
 	}
 	if n == -1 {
-		return string(orig)
+		// Empty or all NUL bytes: there is no string.
+		return ""
 	}
 	return string(orig[l:n])
 }
 
-// ReadInts reads contents from single line file and returns them as []int32.
+// ReadInts reads contents from single line file and returns them as []int64.
+// The line may lack a trailing newline.
 func ReadInts(filename string) ([]int64, error) {
 	f, err := os.Open(filename)
 	if err != nil {
@@ -243,11 +247,11 @@ func ReadInts(filename string) ([]int64, error) {
 
 	// The int files that this is concerned with should only be one liners.
 	line, err := r.ReadString('\n')
-	if err != nil {
+	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
 		return []int64{}, err
 	}
 
-	i, err := strconv.ParseInt(strings.Trim(line, "\n"), 10, 32)
+	i, err := strconv.ParseInt(strings.Trim(line, "\n"), 10, 64)
 	if err != nil {
 		return []int64{}, err
 	}
