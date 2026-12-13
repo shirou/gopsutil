@@ -114,6 +114,7 @@ func (p *Process) createTimeWithContext(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	p.startTime = startTime
 	bootTime, _ := common.BootTimeWithContext(ctx, enableBootTimeCache)
 	return int64((startTime * 1000 / uint64(clockTicks)) + uint64(bootTime*1000)), nil
 }
