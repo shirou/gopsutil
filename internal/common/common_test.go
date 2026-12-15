@@ -3,7 +3,6 @@ package common
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"reflect"
@@ -147,14 +146,15 @@ func TestInvokeCommandWithContextIncludesCommand(t *testing.T) {
 	}
 
 	_, err := Invoke{}.CommandWithContext(context.Background(), "sh", "-c", "exit 7")
-	if err == nil {
-		t.Fatal("expected an error")
-	}
-	if !strings.Contains(err.Error(), "sh -c exit 7") {
-		t.Fatalf("error does not include the command: %v", err)
-	}
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "sh -c exit 7")
 	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
-		t.Fatalf("error does not wrap the exit error: %v", err)
-	}
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, 7, exitErr.ExitCode())
+}
+
+func TestInvokeCommandWithContextMissingCommand(t *testing.T) {
+	_, err := Invoke{}.CommandWithContext(context.Background(), "gopsutil-no-such-command", "-x")
+	require.ErrorIs(t, err, exec.ErrNotFound)
+	assert.Contains(t, err.Error(), "gopsutil-no-such-command -x:")
 }
