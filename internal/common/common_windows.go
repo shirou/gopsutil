@@ -116,6 +116,10 @@ type CounterInfo struct {
 // CreateQuery with a PdhOpenQuery call
 // copied from https://github.com/mackerelio/mackerel-agent/
 func CreateQuery() (windows.Handle, error) {
+	// LazyProc.Call panics if pdh.dll cannot be loaded.
+	if err := PdhOpenQuery.Find(); err != nil {
+		return 0, err
+	}
 	var query windows.Handle
 	r, _, err := PdhOpenQuery.Call(0, 0, uintptr(unsafe.Pointer(&query)))
 	if r != 0 {
