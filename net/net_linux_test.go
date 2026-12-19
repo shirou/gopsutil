@@ -430,7 +430,8 @@ entries  searched found new invalid ignore delete deleteList insert insertFailed
 		st := stats[i]
 
 		assert.Equal(t, exp.Entries, st.Entries)
-		summary.Entries += st.Entries
+		// Entries is the table-wide count, repeated on every per-CPU row.
+		summary.Entries = st.Entries
 
 		assert.Equal(t, exp.Searched, st.Searched)
 		summary.Searched += st.Searched
