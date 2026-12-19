@@ -1,0 +1,8 @@
+Node 0, zone   Normal
+  pages free     4096
+        min      46080
+        low      65536
+        high     80896
+        spanned  262144
+        present  262144
+        managed  262144

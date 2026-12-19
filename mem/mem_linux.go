@@ -436,17 +436,18 @@ func calculateAvailVmem(ctx context.Context, ret *VirtualMemoryStat, retEx *ExVi
 
 	watermarkLow *= pagesize
 
-	availMemory := ret.Free - watermarkLow
 	pageCache := retEx.ActiveFile + retEx.InactiveFile
 	pageCache -= uint64(math.Min(float64(pageCache/2), float64(watermarkLow)))
-	availMemory += pageCache
+	availMemory := ret.Free + pageCache
 	availMemory += ret.Sreclaimable - uint64(math.Min(float64(ret.Sreclaimable/2.0), float64(watermarkLow)))
 
-	if availMemory < 0 {
-		availMemory = 0
+	// The kernel returns 0 if the final sum is negative.
+	// These values are uint64, so subtract the low watermark last.
+	if availMemory <= watermarkLow {
+		return 0
 	}
 
-	return availMemory
+	return availMemory - watermarkLow
 }
 
 const swapsFilename = "swaps"
