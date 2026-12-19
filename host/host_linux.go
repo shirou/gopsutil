@@ -330,7 +330,7 @@ func PlatformInformationWithContext(ctx context.Context) (platform, family, vers
 		case "Kylin":
 			platform = "Kylin"
 			version = lsb.Release
-		case `"Cumulus Linux"`:
+		case "Cumulus Linux":
 			platform = "cumuluslinux"
 			version = lsb.Release
 		case "uos":
