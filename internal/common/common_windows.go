@@ -5,10 +5,12 @@ package common
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -207,8 +209,36 @@ func ProcessorQueueLengthCounter() (*Win32PerformanceCounter, error) {
 	return NewWin32PerformanceCounter("processor_queue_length", `\System\Processor Queue Length`)
 }
 
+// ErrWMIQueryInProgress is returned when a WMI query is still running.
+// The COM call cannot be cancelled, so a later call does not start another one.
+var ErrWMIQueryInProgress = errors.New("wmi query still running")
+
 // WMIQueryWithContext - wraps wmi.Query with a timed-out context to avoid hanging
 func WMIQueryWithContext(ctx context.Context, query string, dst any, connectServerArgs ...any) error {
+	return runWMIQuery(ctx, func() error {
+		return wmi.Query(query, dst, connectServerArgs...)
+	})
+}
+
+type wmiSlot struct {
+	mu   sync.Mutex
+	busy bool
+}
+
+var activeWMI wmiSlot
+
+func runWMIQuery(ctx context.Context, query func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	activeWMI.mu.Lock()
+	if activeWMI.busy {
+		activeWMI.mu.Unlock()
+		return ErrWMIQueryInProgress
+	}
+	activeWMI.busy = true
+	activeWMI.mu.Unlock()
+
 	if _, ok := ctx.Deadline(); !ok {
 		ctxTimeout, cancel := context.WithTimeout(ctx, Timeout)
 		defer cancel()
@@ -217,7 +247,11 @@ func WMIQueryWithContext(ctx context.Context, query string, dst any, connectServ
 
 	errChan := make(chan error, 1)
 	go func() {
-		errChan <- wmi.Query(query, dst, connectServerArgs...)
+		err := query()
+		activeWMI.mu.Lock()
+		activeWMI.busy = false
+		activeWMI.mu.Unlock()
+		errChan <- err
 	}()
 
 	select {
