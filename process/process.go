@@ -38,9 +38,8 @@ type Process struct {
 	numThreads     int32
 	memInfo        *MemoryInfoStat
 	sigInfo        *SignalInfoStat
-	// queuedSignals is the queued count from Linux SigQ, not the ShdPnd mask.
-	queuedSignals uint64
-	createTime    int64
+	queuedSignals  uint64 // for linux RLIMIT_SIGPENDING
+	createTime     int64
 
 	lastCPUTimes *cpu.TimesStat
 	lastCPUTime  time.Time
@@ -488,6 +487,9 @@ func (p *Process) Rlimit() ([]RlimitStat, error) {
 // RlimitUsage returns Resource Limits.
 // If gatherUsed is true, the currently used value will be gathered and added
 // to the resulting RlimitStat.
+//
+// On Linux, the Used value of RLIMIT_SIGPENDING is the number of signals queued
+// for the real user ID of the process. All processes of that user share it.
 func (p *Process) RlimitUsage(gatherUsed bool) ([]RlimitStat, error) {
 	return p.RlimitUsageWithContext(context.Background(), gatherUsed)
 }

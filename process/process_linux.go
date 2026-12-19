@@ -1032,6 +1032,8 @@ func (p *Process) fillFromStatusWithContext(ctx context.Context) error {
 			}
 			p.sigInfo.PendingThread = v
 		case "SigQ":
+			// SigQ is "queued/limit". Keep the queued count for
+			// RLIMIT_SIGPENDING. It is a count, not a mask like ShdPnd.
 			queued, _, ok := strings.Cut(value, "/")
 			if !ok {
 				break
