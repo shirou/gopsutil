@@ -2,6 +2,11 @@
 package net
 
 import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	assert "github.com/stretchr/testify/require"
@@ -182,4 +187,149 @@ func TestParseNetstatTruncated(t *testing.T) {
 	mapUsage := newMapInterfaceNameUsage(nsInterfaces)
 	assert.True(t, mapUsage.isTruncated())
 	assert.Lenf(t, mapUsage.notTruncated(), 3, "en0, gif0 and stf0")
+}
+
+type fakeNetstatInvoke struct {
+	netstatAll   string
+	ifconfigList string
+	perIface     map[string]string
+}
+
+func (f fakeNetstatInvoke) Command(name string, arg ...string) ([]byte, error) {
+	return f.CommandWithContext(context.Background(), name, arg...)
+}
+
+func (f fakeNetstatInvoke) CommandWithContext(_ context.Context, name string, arg ...string) ([]byte, error) {
+	switch filepath.Base(name) {
+	case "netstat":
+		if slices.Equal(arg, []string{"-ibdnW"}) {
+			return []byte(f.netstatAll), nil
+		}
+		if len(arg) == 1 {
+			if iface, ok := strings.CutPrefix(arg[0], "-ibdnWI"); ok {
+				if out, exists := f.perIface[iface]; exists {
+					return []byte(out), nil
+				}
+				return nil, fmt.Errorf("unexpected netstat interface: %v", arg)
+			}
+		}
+		return nil, fmt.Errorf("unexpected netstat args: %v", arg)
+	case "ifconfig":
+		if slices.Equal(arg, []string{"-l"}) {
+			return []byte(f.ifconfigList), nil
+		}
+		return nil, fmt.Errorf("unexpected ifconfig args: %v", arg)
+	default:
+		return nil, fmt.Errorf("unexpected command: %s %v", name, arg)
+	}
+}
+
+func useFakeNetstat(t *testing.T, fake fakeNetstatInvoke) {
+	t.Helper()
+	old := invoke
+	invoke = fake
+	t.Cleanup(func() { invoke = old })
+}
+
+func TestIOCountersWithContextTruncatedPrefixCollision(t *testing.T) {
+	const header = "Name  Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll Drop\n"
+	// utun80 appears before utun8 in `netstat -ibdnW`, both truncated to "utun8".
+	netstatAll := header +
+		"lo0   16384 <Link#1>                           100     0       1000      100     0       1000     0   0\n" +
+		"utun8 1500  <Link#80>                          800     0       8000      800     0       8000     0   0\n" +
+		"utun8 1500  <Link#8>                            80     0        800       80     0        800     0   0\n" +
+		"en0   1500  <Link#4>    a8:66:7f:dd:ee:ff      400     0       4000      400     0       4000     0   0\n"
+
+	perIface := map[string]string{
+		"utun8":  header + "utun8 1500  <Link#8>                            80     0        800       80     0        800     0   0\n",
+		"utun80": header + "utun8 1500  <Link#80>                          800     0       8000      800     0       8000     0   0\n",
+	}
+
+	t.Run("exact prefix before non-truncated interface does not panic", func(t *testing.T) {
+		useFakeNetstat(t, fakeNetstatInvoke{
+			netstatAll:   netstatAll,
+			ifconfigList: "lo0 utun8 en0 utun80\n",
+			perIface:     perIface,
+		})
+
+		stats, err := IOCountersWithContext(t.Context(), true)
+		assert.NoError(t, err)
+		assert.Len(t, stats, 4)
+		assert.Equal(t, "lo0", stats[0].Name)
+		assert.Equal(t, uint64(1000), stats[0].BytesRecv)
+		assert.Equal(t, "utun8", stats[1].Name)
+		assert.Equal(t, uint64(800), stats[1].BytesRecv)
+		assert.Equal(t, "en0", stats[2].Name)
+		assert.Equal(t, uint64(4000), stats[2].BytesRecv)
+		assert.Equal(t, "utun80", stats[3].Name)
+		assert.Equal(t, uint64(8000), stats[3].BytesRecv)
+	})
+
+	t.Run("truncated interface before non-truncated interface is not overwritten", func(t *testing.T) {
+		useFakeNetstat(t, fakeNetstatInvoke{
+			netstatAll:   netstatAll,
+			ifconfigList: "lo0 utun8 utun80 en0\n",
+			perIface:     perIface,
+		})
+
+		stats, err := IOCountersWithContext(t.Context(), true)
+		assert.NoError(t, err)
+		assert.Len(t, stats, 4)
+		assert.Equal(t, "lo0", stats[0].Name)
+		assert.Equal(t, uint64(1000), stats[0].BytesRecv)
+		assert.Equal(t, "utun8", stats[1].Name)
+		assert.Equal(t, uint64(800), stats[1].BytesRecv)
+		assert.Equal(t, "utun80", stats[2].Name)
+		assert.Equal(t, uint64(8000), stats[2].BytesRecv)
+		assert.Equal(t, "en0", stats[3].Name)
+		assert.Equal(t, uint64(4000), stats[3].BytesRecv)
+
+		all, err := IOCountersWithContext(t.Context(), false)
+		assert.NoError(t, err)
+		assert.Len(t, all, 1)
+		assert.Equal(t, "all", all[0].Name)
+		assert.Equal(t, uint64(13800), all[0].BytesRecv)
+		assert.Equal(t, uint64(1380), all[0].PacketsRecv)
+	})
+}
+
+func TestIOCountersWithContextTruncatedRemovedInterfaces(t *testing.T) {
+	const header = "Name  Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll Drop\n"
+	// gif0 disappears before `ifconfig -l`; utun81 disappears before `netstat -ibdnWIutun81`.
+	netstatAll := header +
+		"lo0   16384 <Link#1>                           100     0       1000      100     0       1000     0   0\n" +
+		"gif0* 1280  <Link#2>                             0     0          0        0     0          0     0   0\n" +
+		"utun8 1500  <Link#80>                          800     0       8000      800     0       8000     0   0\n" +
+		"utun8 1500  <Link#81>                          810     0       8100      810     0       8100     0   0\n"
+
+	useFakeNetstat(t, fakeNetstatInvoke{
+		netstatAll:   netstatAll,
+		ifconfigList: "lo0 utun80 utun81\n",
+		perIface: map[string]string{
+			"utun80": header + "utun8 1500  <Link#80>                          800     0       8000      800     0       8000     0   0\n",
+			"utun81": header,
+		},
+	})
+
+	stats, err := IOCountersWithContext(t.Context(), true)
+	assert.NoError(t, err)
+	assert.Len(t, stats, 2)
+	assert.Equal(t, "lo0", stats[0].Name)
+	assert.Equal(t, uint64(1000), stats[0].BytesRecv)
+	assert.Equal(t, "utun80", stats[1].Name)
+	assert.Equal(t, uint64(8000), stats[1].BytesRecv)
+}
+
+func TestIOCountersWithContextNotTruncated(t *testing.T) {
+	useFakeNetstat(t, fakeNetstatInvoke{
+		netstatAll: netstatNotTruncated,
+	})
+
+	stats, err := IOCountersWithContext(t.Context(), true)
+	assert.NoError(t, err)
+	assert.Len(t, stats, 4)
+	assert.Equal(t, "lo0", stats[0].Name)
+	assert.Equal(t, "gif0", stats[1].Name)
+	assert.Equal(t, "stf0", stats[2].Name)
+	assert.Equal(t, "en0", stats[3].Name)
 }
