@@ -18,6 +18,12 @@ import (
 // calls are actually apart is measured rather than assumed.
 const timesTotalSlack = 0.1 // seconds per logical CPU
 
+func TestGroupOffsets(t *testing.T) {
+	assert.Equal(t, []int{0}, groupOffsets([]uint32{16}))
+	assert.Equal(t, []int{0, 40}, groupOffsets([]uint32{40, 40}))
+	assert.Equal(t, []int{0, 64, 128}, groupOffsets([]uint32{64, 64, 32}))
+}
+
 // TestPerfInfoMatchesLogicalCount ensures perfInfo() returns one entry per logical
 // CPU on the host. This guards against regressions like issue #887 where only the
 // calling thread's processor group was reported on hosts with more than 64 CPUs.
