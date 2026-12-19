@@ -94,8 +94,11 @@ func VirtualMemoryWithContext(_ context.Context) (*VirtualMemoryStat, error) {
 	count := uint32(common.HOST_VM_INFO_COUNT)
 	var vmstat vmStatisticsData
 
-	status := sys.HostStatistics(sys.MachHostSelf(), common.HOST_VM_INFO,
-		unsafe.Pointer(&vmstat), &count)
+	var status int32
+	sys.WithHostPort(func(host uint32) {
+		status = sys.HostStatistics(host, common.HOST_VM_INFO,
+			unsafe.Pointer(&vmstat), &count)
+	})
 
 	if status != common.KERN_SUCCESS {
 		return nil, fmt.Errorf("host_statistics error=%d", status)
