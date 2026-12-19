@@ -28,6 +28,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/shirou/gopsutil/v4/common"
 )
@@ -53,7 +55,7 @@ func (i Invoke) Command(name string, arg ...string) ([]byte, error) {
 
 func (Invoke) CommandWithContext(ctx context.Context, name string, arg ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, arg...)
-	commandLine := strings.Join(append([]string{name}, arg...), " ")
+	commandLine := formatCommandLine(name, arg)
 
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
@@ -68,6 +70,31 @@ func (Invoke) CommandWithContext(ctx context.Context, name string, arg ...string
 	}
 
 	return buf.Bytes(), nil
+}
+
+// formatCommandLine joins name and arg with spaces for error messages.
+// An argument that is empty, or has a space, a quote, a backslash or a
+// character that cannot be printed, is quoted with strconv.Quote. Then the
+// boundaries between arguments are clear, and a newline or an escape code
+// in an argument does not go into logs as is.
+func formatCommandLine(name string, arg []string) string {
+	parts := make([]string, 0, len(arg)+1)
+	for _, s := range append([]string{name}, arg...) {
+		parts = append(parts, quoteCommandArg(s))
+	}
+	return strings.Join(parts, " ")
+}
+
+func quoteCommandArg(s string) string {
+	if s == "" {
+		return `""`
+	}
+	for _, r := range s {
+		if r == '"' || r == '\\' || r == utf8.RuneError || unicode.IsSpace(r) || !unicode.IsPrint(r) {
+			return strconv.Quote(s)
+		}
+	}
+	return s
 }
 
 type FakeInvoke struct {
