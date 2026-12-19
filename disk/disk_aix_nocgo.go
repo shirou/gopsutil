@@ -73,7 +73,7 @@ func GetMountFSTypeWithContext(ctx context.Context, mp string) (string, error) {
 }
 
 // aixMountFSType returns the vfs of mp in `mount` output. A mount point match
-// wins over a device match. procfs is not skipped here.
+// is used before a device match. procfs is not skipped here.
 func aixMountFSType(output, mp string) string {
 	var byDevice string
 	for _, line := range strings.Split(output, "\n") {

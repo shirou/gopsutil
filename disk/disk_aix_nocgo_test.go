@@ -41,6 +41,15 @@ func TestAIXMountFSType(t *testing.T) {
 	assert.Equal(t, "jfs2", aixMountFSType(aixMountSample, "/dev/hd4"))
 	assert.Equal(t, "procfs", aixMountFSType(aixMountSample, "/proc"))
 	assert.Empty(t, aixMountFSType(aixMountSample, "/nonexistent"))
+
+	// In a WPAR, /myfs is the device of an earlier line and the mount point
+	// of a later line. The mount point match is used.
+	wpar := "" +
+		"node  mounted        mounted over    vfs       date        options\n" +
+		"------------------  ---------------  ------ ------------ ---------------\n" +
+		"     /myfs           /wpar/myfs      namefs   Nov 05 14:13 rw\n" +
+		"     /dev/fslv00     /myfs           jfs2     Nov 05 14:10 rw,log=INLINE\n"
+	assert.Equal(t, "jfs2", aixMountFSType(wpar, "/myfs"))
 }
 
 func TestParseAIXMountShortAndBlankLines(t *testing.T) {
