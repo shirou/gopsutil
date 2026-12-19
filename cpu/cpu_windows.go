@@ -250,6 +250,9 @@ func processorGroupOffsets() ([]int, error) {
 	counts := make([]uint32, uint16(r))
 	for g := range counts {
 		counts[g] = windows.GetActiveProcessorCount(uint16(g))
+		if counts[g] == 0 {
+			return nil, fmt.Errorf("GetActiveProcessorCount returned 0 for processor group %d", g)
+		}
 	}
 	return groupOffsets(counts), nil
 }
@@ -262,6 +265,15 @@ func groupOffsets(counts []uint32) []int {
 		next += int(n)
 	}
 	return offsets
+}
+
+// logicalProcessorIndex returns the system-wide index of the logical processor
+// at bit in processor group g. It returns false if g is not a known group.
+func logicalProcessorIndex(offsets []int, g, bit int) (int, bool) {
+	if g < 0 || g >= len(offsets) {
+		return 0, false
+	}
+	return offsets[g] + bit, true
 }
 
 func InfoWithContext(ctx context.Context) ([]InfoStat, error) {
@@ -295,11 +307,11 @@ func InfoWithContext(ctx context.Context) ([]InfoStat, error) {
 		for _, ga := range pkg.processor.groupMask {
 			g := int(ga.group)
 			forEachSetBit64(uint64(ga.mask), func(bit int) {
-				if g < 0 || g >= len(offsets) {
+				// the global logical processor label
+				globalLpl, ok := logicalProcessorIndex(offsets, g, bit)
+				if !ok {
 					return
 				}
-				// the global logical processor label
-				globalLpl := offsets[g] + bit
 				if globalLpl >= 0 && globalLpl < len(ppis) {
 					logicalCount++
 					m := int(ppis[globalLpl].maxMhz)

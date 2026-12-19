@@ -24,6 +24,30 @@ func TestGroupOffsets(t *testing.T) {
 	assert.Equal(t, []int{0, 64, 128}, groupOffsets([]uint32{64, 64, 32}))
 }
 
+func TestLogicalProcessorIndex(t *testing.T) {
+	offsets := groupOffsets([]uint32{40, 40})
+
+	i, ok := logicalProcessorIndex(offsets, 0, 39)
+	assert.True(t, ok)
+	assert.Equal(t, 39, i)
+
+	// The second group starts after the 40 processors of the first group,
+	// not at 64.
+	i, ok = logicalProcessorIndex(offsets, 1, 0)
+	assert.True(t, ok)
+	assert.Equal(t, 40, i)
+
+	i, ok = logicalProcessorIndex(offsets, 1, 39)
+	assert.True(t, ok)
+	assert.Equal(t, 79, i)
+
+	_, ok = logicalProcessorIndex(offsets, 2, 0)
+	assert.False(t, ok)
+
+	_, ok = logicalProcessorIndex(offsets, -1, 0)
+	assert.False(t, ok)
+}
+
 // TestPerfInfoMatchesLogicalCount ensures perfInfo() returns one entry per logical
 // CPU on the host. This guards against regressions like issue #887 where only the
 // calling thread's processor group was reported on hosts with more than 64 CPUs.
