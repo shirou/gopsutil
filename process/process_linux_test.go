@@ -51,6 +51,31 @@ func TestCmdlineSliceEmptyArguments(t *testing.T) {
 	}
 }
 
+func TestEnvironDropsFinalTerminator(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "42"), 0o700))
+	t.Setenv("HOST_PROC", root)
+	p := &Process{Pid: 42}
+
+	cases := []struct {
+		name    string
+		environ string
+		want    []string
+	}{
+		{"empty file", "", nil},
+		{"normal", "LANG=C\x00PATH=/usr/bin\x00", []string{"LANG=C", "PATH=/usr/bin"}},
+		{"no final NUL", "LANG=C\x00PATH=/usr/bin", []string{"LANG=C", "PATH=/usr/bin"}},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(filepath.Join(root, "42", "environ"), []byte(tt.environ), 0o600))
+			env, err := p.EnvironWithContext(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, env)
+		})
+	}
+}
+
 func TestMemoryInfoExWithContext(t *testing.T) {
 	cases := []struct {
 		name      string
