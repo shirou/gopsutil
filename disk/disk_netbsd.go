@@ -24,6 +24,32 @@ const (
 	MNT_SOFTDEP     = 0x80000000 /* Use soft dependencies */
 )
 
+func partitionMountOpts(flags uint64) []string {
+	opts := partitionReadOnlyOpts(flags)
+	if flags&uint64(MNT_SYNCHRONOUS) != 0 {
+		opts = append(opts, "sync")
+	}
+	if flags&uint64(MNT_NOEXEC) != 0 {
+		opts = append(opts, "noexec")
+	}
+	if flags&uint64(MNT_NOSUID) != 0 {
+		opts = append(opts, "nosuid")
+	}
+	if flags&uint64(MNT_NODEV) != 0 {
+		opts = append(opts, "nodev")
+	}
+	if flags&uint64(MNT_ASYNC) != 0 {
+		opts = append(opts, "async")
+	}
+	if flags&uint64(MNT_SOFTDEP) != 0 {
+		opts = append(opts, "softdep")
+	}
+	if flags&uint64(MNT_NOATIME) != 0 {
+		opts = append(opts, "noatime")
+	}
+	return opts
+}
+
 func PartitionsWithContext(_ context.Context, _ bool) ([]PartitionStat, error) {
 	var ret []PartitionStat
 
@@ -59,31 +85,7 @@ func PartitionsWithContext(_ context.Context, _ bool) ([]PartitionStat, error) {
 
 	for i := range buf {
 		stat := &buf[i]
-		opts := []string{"rw"}
-		if stat.Flag&MNT_RDONLY != 0 {
-			opts = []string{"rw"}
-		}
-		if stat.Flag&MNT_SYNCHRONOUS != 0 {
-			opts = append(opts, "sync")
-		}
-		if stat.Flag&MNT_NOEXEC != 0 {
-			opts = append(opts, "noexec")
-		}
-		if stat.Flag&MNT_NOSUID != 0 {
-			opts = append(opts, "nosuid")
-		}
-		if stat.Flag&MNT_NODEV != 0 {
-			opts = append(opts, "nodev")
-		}
-		if stat.Flag&MNT_ASYNC != 0 {
-			opts = append(opts, "async")
-		}
-		if stat.Flag&MNT_SOFTDEP != 0 {
-			opts = append(opts, "softdep")
-		}
-		if stat.Flag&MNT_NOATIME != 0 {
-			opts = append(opts, "noatime")
-		}
+		opts := partitionMountOpts(uint64(stat.Flag))
 
 		d := PartitionStat{
 			Device:     common.ByteToString([]byte(stat.Mntfromname[:])),
