@@ -5,12 +5,14 @@ package disk
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/shirou/gopsutil/v4/common"
 )
@@ -350,9 +352,17 @@ func TestLabelDeviceName(t *testing.T) {
 	require.NoError(t, os.MkdirAll(outside, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "name"), []byte("outside-the-root\n"), 0o600))
 	// A name under a /dev subdirectory, eg. mapper/<name> or disk/by-uuid/<uuid>,
-	// stays inside the roots and must still be looked up.
-	require.NoError(t, os.MkdirAll(filepath.Join(sysDir, "block", "mapper", "vg-lv", "dm"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(sysDir, "block", "mapper", "vg-lv", "dm", "name"), []byte("vg-lv\n"), 0o600))
+	// stays inside the roots and must still be looked up. Such names have no
+	// sysfs entry, so Label stats the /dev node and reads its udev data. Link
+	// it to /dev/null to get a real device number without privileges.
+	require.NoError(t, os.MkdirAll(filepath.Join(devDir, "mapper"), 0o755))
+	require.NoError(t, os.Symlink("/dev/null", filepath.Join(devDir, "mapper", "vg-lv")))
+	var null unix.Stat_t
+	require.NoError(t, unix.Stat("/dev/null", &null))
+	udevDir := filepath.Join(root, "run", "udev", "data")
+	require.NoError(t, os.MkdirAll(udevDir, 0o755))
+	udevFile := fmt.Sprintf("b%d:%d", unix.Major(uint64(null.Rdev)), unix.Minor(uint64(null.Rdev)))
+	require.NoError(t, os.WriteFile(filepath.Join(udevDir, udevFile), []byte("E:ID_FS_LABEL=udev-label\n"), 0o600))
 
 	ctx := context.WithValue(context.Background(), common.EnvKey, common.EnvMap{
 		common.HostSysEnvKey: sysDir,
@@ -360,15 +370,15 @@ func TestLabelDeviceName(t *testing.T) {
 		common.HostRunEnvKey: filepath.Join(root, "run"),
 	})
 
-	for _, name := range []string{"dm-0", "mapper/vg-lv"} {
+	for name, want := range map[string]string{"dm-0": "vg-lv", "mapper/vg-lv": "udev-label"} {
 		label, err := LabelWithContext(ctx, name)
 		require.NoError(t, err, "name %q", name)
-		assert.Equal(t, "vg-lv", label, "name %q", name)
+		assert.Equal(t, want, label, "name %q", name)
 	}
 
-	for _, name := range []string{"../../outside", "..", "a/../../outside", "/dev/sda"} {
+	for _, name := range []string{"../../outside", "..", "a/../../outside", "/dev/sda", ""} {
 		got, err := LabelWithContext(ctx, name)
-		require.Error(t, err, "name %q", name)
+		require.ErrorContains(t, err, "invalid device name", "name %q", name)
 		assert.Empty(t, got, "name %q", name)
 	}
 }
