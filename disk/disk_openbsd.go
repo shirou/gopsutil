@@ -13,6 +13,35 @@ import (
 	"github.com/shirou/gopsutil/v4/internal/common"
 )
 
+func partitionMountOpts(flags uint64) []string {
+	opts := partitionReadOnlyOpts(flags)
+	if flags&uint64(unix.MNT_SYNCHRONOUS) != 0 {
+		opts = append(opts, "sync")
+	}
+	if flags&uint64(unix.MNT_NOEXEC) != 0 {
+		opts = append(opts, "noexec")
+	}
+	if flags&uint64(unix.MNT_NOSUID) != 0 {
+		opts = append(opts, "nosuid")
+	}
+	if flags&uint64(unix.MNT_NODEV) != 0 {
+		opts = append(opts, "nodev")
+	}
+	if flags&uint64(unix.MNT_ASYNC) != 0 {
+		opts = append(opts, "async")
+	}
+	if flags&uint64(unix.MNT_SOFTDEP) != 0 {
+		opts = append(opts, "softdep")
+	}
+	if flags&uint64(unix.MNT_NOATIME) != 0 {
+		opts = append(opts, "noatime")
+	}
+	if flags&uint64(unix.MNT_WXALLOWED) != 0 {
+		opts = append(opts, "wxallowed")
+	}
+	return opts
+}
+
 func PartitionsWithContext(_ context.Context, _ bool) ([]PartitionStat, error) {
 	var ret []PartitionStat
 
@@ -29,34 +58,7 @@ func PartitionsWithContext(_ context.Context, _ bool) ([]PartitionStat, error) {
 
 	for i := range fs {
 		stat := &fs[i]
-		opts := []string{"rw"}
-		if stat.F_flags&unix.MNT_RDONLY != 0 {
-			opts = []string{"rw"}
-		}
-		if stat.F_flags&unix.MNT_SYNCHRONOUS != 0 {
-			opts = append(opts, "sync")
-		}
-		if stat.F_flags&unix.MNT_NOEXEC != 0 {
-			opts = append(opts, "noexec")
-		}
-		if stat.F_flags&unix.MNT_NOSUID != 0 {
-			opts = append(opts, "nosuid")
-		}
-		if stat.F_flags&unix.MNT_NODEV != 0 {
-			opts = append(opts, "nodev")
-		}
-		if stat.F_flags&unix.MNT_ASYNC != 0 {
-			opts = append(opts, "async")
-		}
-		if stat.F_flags&unix.MNT_SOFTDEP != 0 {
-			opts = append(opts, "softdep")
-		}
-		if stat.F_flags&unix.MNT_NOATIME != 0 {
-			opts = append(opts, "noatime")
-		}
-		if stat.F_flags&unix.MNT_WXALLOWED != 0 {
-			opts = append(opts, "wxallowed")
-		}
+		opts := partitionMountOpts(uint64(stat.F_flags))
 
 		d := PartitionStat{
 			Device:     common.ByteToString(stat.F_mntfromname[:]),
