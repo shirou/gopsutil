@@ -126,16 +126,15 @@ func ReadLine(filename, prefix string) (string, error) {
 	r := bufio.NewReader(f)
 	for {
 		line, err := r.ReadString('\n')
-		// A last line without a trailing newline comes back together with
-		// io.EOF, so check it before handling the error.
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", err
+		}
+		// A last line without a trailing newline comes back with io.EOF.
 		if line != "" && strings.HasPrefix(line, prefix) {
 			return line, nil
 		}
 		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			return "", err
+			break
 		}
 	}
 

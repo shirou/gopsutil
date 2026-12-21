@@ -4,6 +4,7 @@ package common
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -27,6 +28,38 @@ func TestReadLinesOffsetN(t *testing.T) {
 	assert.Containsf(t, ret[0], `import (`, "could not read correctly")
 }
 
+func TestReadLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stat")
+	require.NoError(t, os.WriteFile(path, []byte("cpu  1 2 3\nbtime 1765400000"), 0o600))
+
+	line, err := ReadLine(path, "cpu")
+	require.NoError(t, err)
+	assert.Equal(t, "cpu  1 2 3\n", line)
+
+	// The last line has no trailing newline.
+	line, err = ReadLine(path, "btime")
+	require.NoError(t, err)
+	assert.Equal(t, "btime 1765400000", line)
+}
+
+func TestReadInts(t *testing.T) {
+	for _, tt := range []struct {
+		name, contents string
+		want           int64
+	}{
+		{"without newline", "262144", 262144},
+		{"above int32", "2147483648\n", 2147483648},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "file")
+			require.NoError(t, os.WriteFile(path, []byte(tt.contents), 0o600))
+			got, err := ReadInts(path)
+			require.NoError(t, err)
+			assert.Equal(t, []int64{tt.want}, got)
+		})
+	}
+}
+
 func TestIntToString(t *testing.T) {
 	assert.Equalf(t, "ABC", IntToString([]int8{65, 66, 67}), "could not convert")
 }
@@ -35,6 +68,7 @@ func TestByteToString(t *testing.T) {
 	assert.Equalf(t, "ABC", ByteToString([]byte{65, 66, 67}), "could not convert")
 
 	assert.Equalf(t, "ABC", ByteToString([]byte{0, 65, 66, 67}), "could not convert")
+	assert.Empty(t, ByteToString([]byte{0, 0, 0, 0}))
 }
 
 func TestHexToUint32(t *testing.T) {
