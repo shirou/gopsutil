@@ -622,7 +622,7 @@ func udevData(ctx context.Context, major, minor uint32, name string) (string, er
 		defer f.Close()
 		scanner := bufio.NewScanner(f)
 		for scanner.Scan() {
-			values := strings.SplitN(scanner.Text(), "=", 3)
+			values := strings.SplitN(scanner.Text(), "=", 2)
 			if len(values) == 2 && values[0] == name {
 				return values[1], nil
 			}
