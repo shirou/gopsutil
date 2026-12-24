@@ -359,6 +359,50 @@ func TestConnectionDedupKey(t *testing.T) {
 	}
 	assert.NotEqual(t, connectionDedupKey(syscall.AF_UNIX, c8), connectionDedupKey(syscall.AF_UNIX, c9),
 		"unnamed unix sockets with unknown pid/fd should use inode in dedup key")
+
+	// Inet sockets bound with SO_REUSEPORT share the tuple but not the inode
+	c10 := connTmp{
+		fd:       3,
+		family:   syscall.AF_INET,
+		sockType: syscall.SOCK_STREAM,
+		laddr:    Addr{IP: "0.0.0.0", Port: 8080},
+		raddr:    Addr{IP: "0.0.0.0", Port: 0},
+		status:   "LISTEN",
+		pid:      100,
+		inode:    "111",
+	}
+	c11 := c10
+	c11.fd = 4
+	c11.inode = "222"
+	assert.NotEqual(t, connectionDedupKey(syscall.AF_INET, c10), connectionDedupKey(syscall.AF_INET, c11),
+		"inet sockets with the same tuple but different inodes should not dedup")
+}
+
+func TestStatsFromInodesReusePort(t *testing.T) {
+	// Two sockets listening on the same address with SO_REUSEPORT show up
+	// as two lines that differ only in their inode.
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "net"), 0o755))
+	contents := "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n" +
+		"   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 111 1 0000000000000000 100 0 0 10 0\n" +
+		"   1: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 222 1 0000000000000000 100 0 0 10 0\n"
+	require.NoError(t, os.WriteFile(filepath.Join(root, "net", "tcp"), []byte(contents), 0o600))
+	inodes := map[string][]inodeMap{
+		"111": {{pid: 100, fd: 3}},
+		"222": {{pid: 200, fd: 4}},
+	}
+
+	ret, err := statsFromInodesWithContext(context.Background(), root, 0, []netConnectionKindType{kindTCP4}, inodes, true)
+	require.NoError(t, err)
+	require.Len(t, ret, 2)
+	assert.Equal(t, int32(100), ret[0].Pid)
+	assert.Equal(t, uint32(3), ret[0].Fd)
+	assert.Equal(t, int32(200), ret[1].Pid)
+	assert.Equal(t, uint32(4), ret[1].Fd)
+	for _, c := range ret {
+		assert.Equal(t, Addr{IP: "0.0.0.0", Port: 8080}, c.Laddr)
+		assert.Equal(t, "LISTEN", c.Status)
+	}
 }
 
 func TestReverse(t *testing.T) {
