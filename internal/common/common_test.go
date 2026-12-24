@@ -4,6 +4,7 @@ package common
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -171,4 +172,32 @@ func TestGetEnvWithContextOverride(t *testing.T) {
 	ctx := context.WithValue(context.Background(), common.EnvKey, common.EnvMap{common.HostEtcEnvKey: "/foo"})
 	p := HostEtcWithContext(ctx, "mtab")
 	assert.Equalf(t, "/foo/mtab", p, "invalid HostEtc, %s", p)
+}
+
+func TestInvokeCommandWithContextIncludesCommand(t *testing.T) {
+	// plan9's ExitCode returns only 0 or 1.
+	if runtime.GOOS == "windows" || runtime.GOOS == "plan9" {
+		t.Skip("requires a POSIX shell")
+	}
+
+	_, err := Invoke{}.CommandWithContext(context.Background(), "sh", "-c", "exit 7")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `sh -c "exit 7": `)
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, 7, exitErr.ExitCode())
+}
+
+func TestFormatCommandLine(t *testing.T) {
+	assert.Equal(t, `lsof -a -n -P -p 123`, formatCommandLine("lsof", []string{"-a", "-n", "-P", "-p", "123"}))
+	assert.Equal(t, `sh -c "exit 7" ""`, formatCommandLine("sh", []string{"-c", "exit 7", ""}))
+	assert.Equal(t, `geom disk list "ada0\nfake" "\x1b[31m" "a\"b"`,
+		formatCommandLine("geom", []string{"disk", "list", "ada0\nfake", "\x1b[31m", `a"b`}))
+	assert.Equal(t, `x "\xff"`, formatCommandLine("x", []string{"\xff"}))
+}
+
+func TestInvokeCommandWithContextMissingCommand(t *testing.T) {
+	_, err := Invoke{}.CommandWithContext(context.Background(), "gopsutil-no-such-command", "-x")
+	require.ErrorIs(t, err, exec.ErrNotFound)
+	assert.Contains(t, err.Error(), "gopsutil-no-such-command -x:")
 }

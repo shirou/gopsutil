@@ -150,6 +150,29 @@ var virtualMemoryTests = []struct {
 			Percpu:       0,
 		},
 	},
+	{
+		// No MemAvailable, and the zoneinfo low watermark is above the whole
+		// availMemory sum, so calculateAvailVmem returns 0 instead of wrapping.
+		"lowwatermark", &VirtualMemoryStat{
+			Total:        1048576 * 1024,
+			Available:    0,
+			Used:         1048576 * 1024,
+			UsedPercent:  100,
+			Free:         16384 * 1024,
+			Active:       196608 * 1024,
+			Inactive:     65536 * 1024,
+			Buffers:      4096 * 1024,
+			Cached:       294912 * 1024,
+			Slab:         65536 * 1024,
+			Sreclaimable: 32768 * 1024,
+			Sunreclaim:   32768 * 1024,
+		},
+		&ExVirtualMemory{
+			ActiveFile:   131072 * 1024,
+			InactiveFile: 65536 * 1024,
+			ActiveAnon:   65536 * 1024,
+		},
+	},
 }
 
 func TestVirtualMemoryLinux(t *testing.T) {
