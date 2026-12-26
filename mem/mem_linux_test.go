@@ -300,6 +300,26 @@ func TestParseSwapsFile_EscapedNames(t *testing.T) {
 	assert.Equal(t, `/swap\04`, stats[2].Name)
 }
 
+func TestParseSwapsFile_PathWhitespace(t *testing.T) {
+	// The kernel leaves these characters unescaped in /proc/swaps.
+	for _, tc := range []struct {
+		label string
+		path  string
+	}{
+		{"non-breaking space", "/swap\u00a0file"},
+		{"trailing non-breaking space", "/swap\u00a0"},
+		{"vertical tab", "/swap\vfile"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			data := "Filename\tType\tSize\tUsed\tPriority\n" + tc.path + "    file\t4\t1\t-2\n"
+			stats, err := parseSwapsFile(context.Background(), strings.NewReader(data))
+			require.NoError(t, err)
+			require.Len(t, stats, 1)
+			assert.Equal(t, SwapDevice{Name: tc.path, UsedBytes: 1024, FreeBytes: 3072}, *stats[0])
+		})
+	}
+}
+
 func TestParseSwapsFile_InvalidFile(t *testing.T) {
 	_, err := parseSwapsFile(context.Background(), strings.NewReader(invalidFile))
 	assert.Error(t, err)
