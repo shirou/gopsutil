@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -149,4 +150,25 @@ func TestKillReusedPid(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("process was not killed")
 	}
+}
+
+func TestOpenFilesFd(t *testing.T) {
+	dir := t.TempDir()
+	want := map[string]uint64{}
+	for _, name := range []string{"a", "b", "c"} {
+		f, err := os.Create(filepath.Join(dir, name))
+		require.NoError(t, err)
+		defer f.Close()
+		want[name] = uint64(f.Fd())
+	}
+
+	files, err := (&Process{Pid: int32(os.Getpid())}).OpenFiles()
+	require.NoError(t, err)
+	got := map[string]uint64{}
+	for _, f := range files {
+		if filepath.Base(filepath.Dir(f.Path)) == filepath.Base(dir) {
+			got[filepath.Base(f.Path)] = f.Fd
+		}
+	}
+	assert.Equal(t, want, got)
 }

@@ -748,90 +748,51 @@ func (p *Process) OpenFilesWithContext(ctx context.Context) ([]OpenFilesStat, er
 			continue
 		}
 		h := windows.Handle(file)
+
 		fileType, err := windows.GetFileType(h)
 		if err != nil || fileType != windows.FILE_TYPE_DISK {
-			if closeNow, _ := openFileHold(openFileNotDisk); closeNow {
-				windows.CloseHandle(h)
-			}
+			windows.CloseHandle(h)
 			continue
 		}
 
-		var fileName string
-		finished := make(chan struct{})
-		go func(handle windows.Handle) {
-			defer close(finished)
+		ch := make(chan string, 1)
+		go func() {
+			// Close the handle here, so it is also closed after a slow lookup.
+			defer windows.CloseHandle(h)
+			defer close(ch)
 			var buf [syscall.MAX_LONG_PATH]uint16
-			n, callErr := windows.GetFinalPathNameByHandle(handle, &buf[0], syscall.MAX_LONG_PATH, 0)
-			if callErr != nil {
+			n, err := windows.GetFinalPathNameByHandle(h, &buf[0], syscall.MAX_LONG_PATH, 0)
+			if err != nil {
 				return
 			}
-			fileName = string(utf16.Decode(buf[:n]))
-		}(h)
+			ch <- string(utf16.Decode(buf[:n]))
+		}()
 
-		timer := time.NewTimer(100 * time.Millisecond)
-		var kind openFileLookup
-		ctxDone := false
 		select {
-		case <-timer.C:
-			kind = openFileBlocked
-		case <-finished:
-			stopOpenFileTimer(timer)
-			kind = openFileReady
+		case <-time.After(100 * time.Millisecond):
+			continue
+		case fileName, ok := <-ch:
+			if !ok {
+				continue
+			}
+			fileInfo, err := os.Stat(fileName)
+			if err != nil || fileInfo.IsDir() {
+				continue
+			}
+
+			if _, exists := fileExists[fileName]; !exists {
+				files = append(files, OpenFilesStat{
+					Path: fileName,
+					Fd:   uint64(handle.HandleValue),
+				})
+				fileExists[fileName] = true
+			}
 		case <-ctx.Done():
-			stopOpenFileTimer(timer)
-			kind = openFileBlocked
-			ctxDone = true
-		}
-
-		closeNow, stop := openFileHold(kind)
-		releaseOpenFile(h, finished, closeNow)
-		if ctxDone {
 			return files, ctx.Err()
-		}
-		if stop {
-			return files, nil
-		}
-		if kind != openFileReady || fileName == "" {
-			continue
-		}
-
-		fileInfo, err := os.Stat(fileName)
-		if err != nil || fileInfo.IsDir() {
-			continue
-		}
-		if _, exists := fileExists[fileName]; !exists {
-			files = append(files, OpenFilesStat{
-				Path: fileName,
-				Fd:   uint64(h),
-			})
-			fileExists[fileName] = true
 		}
 	}
 
 	return files, nil
-}
-
-func stopOpenFileTimer(timer *time.Timer) {
-	if !timer.Stop() {
-		select {
-		case <-timer.C:
-		default:
-		}
-	}
-}
-
-// releaseOpenFile closes a duplicated handle. A blocked lookup still owns
-// the handle until GetFinalPathNameByHandle returns, so the close waits
-// for that return instead of running on this thread.
-func releaseOpenFile(h windows.Handle, finished <-chan struct{}, closeNow bool) {
-	if closeNow {
-		windows.CloseHandle(h)
-		return
-	}
-	go func() {
-		<-finished
-		windows.CloseHandle(h)
-	}()
 }
 
 func (p *Process) ConnectionsWithContext(ctx context.Context) ([]net.ConnectionStat, error) {
