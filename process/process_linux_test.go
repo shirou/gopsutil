@@ -65,6 +65,7 @@ func TestEnvironDropsFinalTerminator(t *testing.T) {
 		{"empty file", "", nil},
 		{"normal", "LANG=C\x00PATH=/usr/bin\x00", []string{"LANG=C", "PATH=/usr/bin"}},
 		{"no final NUL", "LANG=C\x00PATH=/usr/bin", []string{"LANG=C", "PATH=/usr/bin"}},
+		{"empty last entry", "A=1\x00\x00", []string{"A=1", ""}},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
