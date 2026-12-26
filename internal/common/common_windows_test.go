@@ -29,3 +29,12 @@ func TestNewWin32PerformanceCounterClosesQueryWhenAddFails(t *testing.T) {
 	r, _, _ := PdhCollectQueryData.Call(uintptr(closed[0]))
 	require.Equal(t, uintptr(PDH_INVALID_HANDLE), r)
 }
+
+func TestNewWin32PerformanceCounterReturnsErrorWhenPdhCannotBeLoaded(t *testing.T) {
+	orig := PdhOpenQuery
+	PdhOpenQuery = windows.NewLazySystemDLL("gopsutil-missing-pdh.dll").NewProc("PdhOpenQuery")
+	t.Cleanup(func() { PdhOpenQuery = orig })
+
+	_, err := NewWin32PerformanceCounter("x", `\Paging File(_Total)\% Usage`)
+	require.Error(t, err)
+}
