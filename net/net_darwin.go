@@ -159,11 +159,6 @@ func PidsWithContext(_ context.Context) ([]int32, error) {
 // lo0   16384 ::1/128     ::1                 869107     -  169411755   869107     -  169411755     -   -
 // lo0   16384 127           127.0.0.1         869107     -  169411755   869107     -  169411755     -   -
 func IOCountersWithContext(ctx context.Context, pernic bool) ([]IOCountersStat, error) {
-	var (
-		ret      []IOCountersStat
-		retIndex int
-	)
-
 	netstat, err := exec.LookPath("netstat")
 	if err != nil {
 		return nil, err
@@ -178,15 +173,14 @@ func IOCountersWithContext(ctx context.Context, pernic bool) ([]IOCountersStat, 
 	nsInterfaces := parseNetstatOutput(string(out))
 
 	ifaceUsage := newMapInterfaceNameUsage(nsInterfaces)
-	notTruncated := ifaceUsage.notTruncated()
-	ret = make([]IOCountersStat, len(notTruncated))
 
+	var ret []IOCountersStat
 	if !ifaceUsage.isTruncated() {
+		ret = make([]IOCountersStat, 0, len(ifaceUsage))
 		// no truncated interface name, return stats of all interface with <Link#...>
 		for index := range nsInterfaces {
 			if nsInterfaces[index].linkID != nil {
-				ret[retIndex] = *nsInterfaces[index].stat
-				retIndex++
+				ret = append(ret, *nsInterfaces[index].stat)
 			}
 		}
 	} else {
@@ -195,34 +189,36 @@ func IOCountersWithContext(ctx context.Context, pernic bool) ([]IOCountersStat, 
 			return nil, err
 		}
 		interfaceNames := strings.Fields(strings.TrimRight(string(out), endOfLine))
+		ret = make([]IOCountersStat, 0, len(interfaceNames))
 
 		// for each of the interface name, run netstat if we don't have any stats yet
 		for _, interfaceName := range interfaceNames {
-			truncated := true
-			for index := range nsInterfaces {
-				if nsInterfaces[index].linkID != nil && nsInterfaces[index].stat.Name == interfaceName {
-					// handle the non truncated name to avoid execute netstat for them again
-					ret[retIndex] = *nsInterfaces[index].stat
-					retIndex++
-					truncated = false
-					break
-				}
-			}
-			if truncated {
-				// run netstat with -I$ifacename
-				if out, err = invoke.CommandWithContext(ctx, netstat, "-ibdnWI"+interfaceName); err != nil {
-					return nil, err
-				}
-				parsedIfaces := parseNetstatOutput(string(out))
-				if len(parsedIfaces) == 0 {
-					// interface had been removed since `ifconfig -l` had been executed
-					continue
-				}
-				for index := range parsedIfaces {
-					if parsedIfaces[index].linkID != nil {
-						ret = append(ret, *parsedIfaces[index].stat)
+			if ifaceUsage[interfaceName] == 1 {
+				for index := range nsInterfaces {
+					if nsInterfaces[index].linkID != nil && nsInterfaces[index].stat.Name == interfaceName {
+						// handle the non truncated name to avoid execute netstat for them again
+						ret = append(ret, *nsInterfaces[index].stat)
 						break
 					}
+				}
+				continue
+			}
+
+			// run netstat with -I$ifacename
+			if out, err = invoke.CommandWithContext(ctx, netstat, "-ibdnWI"+interfaceName); err != nil {
+				return nil, err
+			}
+			parsedIfaces := parseNetstatOutput(string(out))
+			if len(parsedIfaces) == 0 {
+				// interface had been removed since `ifconfig -l` had been executed
+				continue
+			}
+			for index := range parsedIfaces {
+				if parsedIfaces[index].linkID != nil {
+					stat := *parsedIfaces[index].stat
+					stat.Name = interfaceName
+					ret = append(ret, stat)
+					break
 				}
 			}
 		}
