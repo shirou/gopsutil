@@ -138,16 +138,6 @@ func (mapi mapInterfaceNameUsage) isTruncated() bool {
 	return false
 }
 
-func (mapi mapInterfaceNameUsage) notTruncated() []string {
-	output := make([]string, 0)
-	for ifaceName, usage := range mapi {
-		if usage == 1 {
-			output = append(output, ifaceName)
-		}
-	}
-	return output
-}
-
 // Deprecated: use process.PidsWithContext instead
 func PidsWithContext(_ context.Context) ([]int32, error) {
 	return nil, common.ErrNotImplementedError
