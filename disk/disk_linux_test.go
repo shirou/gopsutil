@@ -338,6 +338,27 @@ func TestIOCountersSerialLabelWithoutDevNode(t *testing.T) {
 	assert.Equal(t, "TEST_LABEL", counters["sda"].Label)
 }
 
+// TestUdevDataValueContainingEquals checks that a udev value that itself
+// contains "=" is returned whole.
+func TestUdevDataValueContainingEquals(t *testing.T) {
+	runDir := filepath.Join(t.TempDir(), "run")
+	require.NoError(t, os.MkdirAll(filepath.Join(runDir, "udev", "data"), 0o755))
+	udev := "E:ID_SERIAL=SER=1\nE:ID_FS_LABEL=a=b\n"
+	require.NoError(t, os.WriteFile(filepath.Join(runDir, "udev", "data", "b8:0"), []byte(udev), 0o600))
+
+	ctx := context.WithValue(context.Background(), common.EnvKey, common.EnvMap{
+		common.HostRunEnvKey: runDir,
+	})
+
+	label, err := udevData(ctx, 8, 0, "E:ID_FS_LABEL")
+	require.NoError(t, err)
+	assert.Equal(t, "a=b", label)
+
+	serial, err := udevData(ctx, 8, 0, "E:ID_SERIAL")
+	require.NoError(t, err)
+	assert.Equal(t, "SER=1", serial)
+}
+
 // TestLabelDeviceName checks that a device name cannot escape the sysfs and
 // /dev roots that Label joins it onto.
 func TestLabelDeviceName(t *testing.T) {
