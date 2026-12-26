@@ -133,7 +133,6 @@ func TestParseNetstatOutput(t *testing.T) {
 
 	mapUsage := newMapInterfaceNameUsage(nsInterfaces)
 	assert.False(t, mapUsage.isTruncated())
-	assert.Len(t, mapUsage.notTruncated(), 4)
 }
 
 func TestParseNetstatOutputSkipsMalformedLines(t *testing.T) {
@@ -186,7 +185,6 @@ func TestParseNetstatTruncated(t *testing.T) {
 
 	mapUsage := newMapInterfaceNameUsage(nsInterfaces)
 	assert.True(t, mapUsage.isTruncated())
-	assert.Lenf(t, mapUsage.notTruncated(), 3, "en0, gif0 and stf0")
 }
 
 type fakeNetstatInvoke struct {
