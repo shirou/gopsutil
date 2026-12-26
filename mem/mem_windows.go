@@ -75,6 +75,18 @@ type performanceInformation struct {
 	threadCount       uint32
 }
 
+// swapLimitBytes is the commit limit minus physical RAM, in bytes.
+// A commit limit at or below physical RAM means there is no page file.
+// Subtracting those uint64 counts without a compare wraps to a huge total.
+func swapLimitBytes(commitLimitPages, physicalPages, pageSize uint64) uint64 {
+	commitBytes := commitLimitPages * pageSize
+	physicalBytes := physicalPages * pageSize
+	if commitBytes <= physicalBytes {
+		return 0
+	}
+	return commitBytes - physicalBytes
+}
+
 func SwapMemory() (*SwapMemoryStat, error) {
 	return SwapMemoryWithContext(context.Background())
 }
@@ -101,9 +113,7 @@ func SwapMemoryWithContext(_ context.Context) (*SwapMemoryStat, error) {
 	if mem == 0 {
 		return nil, err
 	}
-	totalPhys := perfInfo.physicalTotal * perfInfo.pageSize
-	totalSys := perfInfo.commitLimit * perfInfo.pageSize
-	total := totalSys - totalPhys
+	total := swapLimitBytes(perfInfo.commitLimit, perfInfo.physicalTotal, perfInfo.pageSize)
 
 	var used uint64
 	if total > 0 {
