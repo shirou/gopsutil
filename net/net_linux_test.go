@@ -314,7 +314,7 @@ func TestConnectionDedupKey(t *testing.T) {
 	}
 	assert.NotEqual(t, connectionDedupKey(syscall.AF_UNIX, c4), connectionDedupKey(syscall.AF_UNIX, c5))
 
-	// Inet sockets: same tuple should produce the same key regardless of pid/fd
+	// Inet sockets: same tuple and inode should produce the same key regardless of pid/fd
 	c6 := connTmp{
 		fd:       3,
 		family:   syscall.AF_INET,
@@ -334,7 +334,7 @@ func TestConnectionDedupKey(t *testing.T) {
 		pid:      200,
 	}
 	assert.Equal(t, connectionDedupKey(syscall.AF_INET, c6), connectionDedupKey(syscall.AF_INET, c7),
-		"inet sockets with same tuple should dedup regardless of pid/fd")
+		"inet sockets with same tuple and inode should dedup regardless of pid/fd")
 
 	// When pid/fd are unknown (0/0), inode should distinguish sockets
 	c8 := connTmp{
@@ -372,7 +372,6 @@ func TestConnectionDedupKey(t *testing.T) {
 		inode:    "111",
 	}
 	c11 := c10
-	c11.fd = 4
 	c11.inode = "222"
 	assert.NotEqual(t, connectionDedupKey(syscall.AF_INET, c10), connectionDedupKey(syscall.AF_INET, c11),
 		"inet sockets with the same tuple but different inodes should not dedup")
