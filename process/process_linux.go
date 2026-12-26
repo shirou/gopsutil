@@ -8,7 +8,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -123,11 +125,51 @@ func (p *Process) CwdWithContext(ctx context.Context) (string, error) {
 }
 
 func (p *Process) StatusWithContext(ctx context.Context) ([]string, error) {
-	err := p.fillFromStatusWithContext(ctx)
+	status, err := p.readStatusFromStatWithContext(ctx)
 	if err != nil {
 		return []string{""}, err
 	}
+	p.status = status
 	return []string{p.status}, nil
+}
+
+// readStatusFromStatWithContext reads the state from /proc/(pid)/stat. The
+// kernel prints the same state letter there as in the State field of
+// /proc/(pid)/status, but stat is much smaller and needs no line parsing,
+// which keeps Status cheap when it is called for every process.
+func (p *Process) readStatusFromStatWithContext(ctx context.Context) (string, error) {
+	statPath := common.HostProcWithContext(ctx, strconv.Itoa(int(p.Pid)), "stat")
+	f, err := os.Open(statPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	// The state is the field after comm, so it always sits near the start of
+	// the line: the pid has at most 7 digits and comm at most 64 bytes. One
+	// read into a fixed buffer is enough, and avoids os.ReadFile's Stat call
+	// and buffer growth for a file that procfs reports as empty-sized. The
+	// fields after the state are numbers, so the last ')' in this prefix is
+	// still the one that closes comm.
+	var buf [256]byte
+	n, err := f.Read(buf[:])
+	if n == 0 {
+		if err == nil || errors.Is(err, io.EOF) {
+			return "", fmt.Errorf("process %d: stat file is empty, process may have terminated", p.Pid)
+		}
+		return "", err
+	}
+	return parseStatState(buf[:n], statPath)
+}
+
+// parseStatState returns the state field of a /proc/(pid)/stat line. The
+// state follows the comm field, which is wrapped in parentheses and may itself
+// contain ") ", so it is found after the last ')'.
+func parseStatState(contents []byte, statPath string) (string, error) {
+	end := bytes.LastIndexByte(contents, ')')
+	if end < 0 || end+2 >= len(contents) || contents[end+1] != ' ' {
+		return "", fmt.Errorf("malformed stat file: %s", statPath)
+	}
+	return convertStatusChar(string(contents[end+2])), nil
 }
 
 func (p *Process) ForegroundWithContext(ctx context.Context) (bool, error) {
@@ -1246,7 +1288,9 @@ func readPidsFromDir(path string) ([]int32, error) {
 		return nil, err
 	}
 	for _, fname := range fnames {
-		if !strictIntPtrn.MatchString(fname) {
+		// ParseInt also accepts a leading sign, so require a digit first;
+		// together they match only names made entirely of digits.
+		if fname == "" || fname[0] < '0' || fname[0] > '9' {
 			continue
 		}
 		pid, err := strconv.ParseInt(fname, 10, 32)
