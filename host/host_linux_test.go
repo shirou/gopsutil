@@ -283,6 +283,7 @@ func TestGetlsbStruct(t *testing.T) {
 	}{
 		{"arch", "Arch", "rolling", "", "Arch Linux"},
 		{"ubuntu_22_04", "Ubuntu", "22.04", "jammy", "Ubuntu 22.04.2 LTS"},
+		{"single_quotes", "Foo", "1.2", "bar", "Foo 1.2 (build=7)"},
 	}
 
 	for _, tt := range cases {
