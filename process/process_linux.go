@@ -543,6 +543,13 @@ func (p *Process) EnvironWithContext(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(environContent) == 0 {
+		return nil, nil
+	}
+
+	// Every entry ends with a NUL byte. Remove only the final terminator so
+	// the last entry is not followed by an empty string.
+	environContent = bytes.TrimSuffix(environContent, []byte{0})
 
 	return strings.Split(string(environContent), "\000"), nil
 }
