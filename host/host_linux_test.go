@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -303,4 +304,22 @@ func TestGetlsbStruct(t *testing.T) {
 			t.Log(v)
 		})
 	}
+}
+
+func TestPlatformInformationCumulusLinux(t *testing.T) {
+	etc := t.TempDir()
+	// Cumulus Linux quotes DISTRIB_ID in /etc/lsb-release.
+	lsbRelease := "DISTRIB_ID=\"Cumulus Linux\"\nDISTRIB_RELEASE=4.2.0\nDISTRIB_DESCRIPTION=\"Cumulus Linux 4.2.0\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(etc, "lsb-release"), []byte(lsbRelease), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(etc, "debian_version"), []byte("10.13\n"), 0o600))
+	ctx := context.WithValue(t.Context(),
+		common.EnvKey,
+		common.EnvMap{common.HostEtcEnvKey: etc},
+	)
+
+	platform, family, version, err := PlatformInformationWithContext(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "cumuluslinux", platform)
+	assert.Equal(t, "debian", family)
+	assert.Equal(t, "4.2.0", version)
 }
