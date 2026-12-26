@@ -353,6 +353,9 @@ func IOCountersWithContext(ctx context.Context, names ...string) (map[string]IOC
 			continue
 		}
 		path := string(rune(v)) + ":"
+		if len(names) != 0 && !common.StringsHas(names, path) {
+			continue
+		}
 		typepath, _ := windows.UTF16PtrFromString(path)
 		typeret := windows.GetDriveType(typepath)
 		if typeret != windows.DRIVE_FIXED {
@@ -360,12 +363,12 @@ func IOCountersWithContext(ctx context.Context, names ...string) (map[string]IOC
 		}
 		szDevice := `\\.\` + path
 		const IOCTL_DISK_PERFORMANCE = 0x70020
-		h, err := windows.CreateFile(windows.StringToUTF16Ptr(szDevice), 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+		h, err := openIOCounterDevice(szDevice, len(names) == 0)
 		if err != nil {
-			if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
-				continue
-			}
 			return drivemap, err
+		}
+		if h == windows.InvalidHandle {
+			continue
 		}
 		defer windows.CloseHandle(h)
 
@@ -384,21 +387,29 @@ func IOCountersWithContext(ctx context.Context, names ...string) (map[string]IOC
 			return drivemap, err
 		}
 
-		if len(names) == 0 || common.StringsHas(names, path) {
-			toTime := diskPerfTimeConverter(ctx)
-			drivemap[path] = IOCountersStat{
-				ReadBytes:  uint64(dPerformance.BytesRead),
-				WriteBytes: uint64(dPerformance.BytesWritten),
-				ReadCount:  uint64(dPerformance.ReadCount),
-				WriteCount: uint64(dPerformance.WriteCount),
-				// DISK_PERFORMANCE Read/WriteTime are in 100 ns units.
-				ReadTime:  toTime(dPerformance.ReadTime),
-				WriteTime: toTime(dPerformance.WriteTime),
-				Name:      path,
-			}
+		toTime := diskPerfTimeConverter(ctx)
+		drivemap[path] = IOCountersStat{
+			ReadBytes:  uint64(dPerformance.BytesRead),
+			WriteBytes: uint64(dPerformance.BytesWritten),
+			ReadCount:  uint64(dPerformance.ReadCount),
+			WriteCount: uint64(dPerformance.WriteCount),
+			// DISK_PERFORMANCE Read/WriteTime are in 100 ns units.
+			ReadTime:  toTime(dPerformance.ReadTime),
+			WriteTime: toTime(dPerformance.WriteTime),
+			Name:      path,
 		}
 	}
 	return drivemap, nil
+}
+
+// An invalid handle without an error skips the device. Report access errors
+// for drives requested by name, but keep collecting other drives in a scan.
+func openIOCounterDevice(device string, skipAccessDenied bool) (windows.Handle, error) {
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(device), 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || (skipAccessDenied && errors.Is(err, windows.ERROR_ACCESS_DENIED)) {
+		return windows.InvalidHandle, nil
+	}
+	return h, err
 }
 
 func SerialNumberWithContext(_ context.Context, _ string) (string, error) {
