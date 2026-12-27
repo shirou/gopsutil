@@ -340,9 +340,22 @@ func (s *SystemLib) MachPortDeallocate(targetTask, port uint32) int32 {
 	return fn(targetTask, port)
 }
 
+var taskSelfFallback struct {
+	once sync.Once
+	port uint32
+}
+
 func (s *SystemLib) MachTaskSelf() uint32 {
-	fn := getFunc[MachTaskSelfFunc](s.library, "mach_task_self")
-	return fn()
+	// Match the C macro. The function acquires a new send right on each call.
+	if addr, err := s.Dlsym("mach_task_self_"); err == nil && addr != 0 {
+		return **(**uint32)(unsafe.Pointer(&addr))
+	}
+
+	// If the variable is unavailable, keep one right for the process lifetime.
+	taskSelfFallback.once.Do(func() {
+		taskSelfFallback.port = getFunc[MachTaskSelfFunc](s.library, MachTaskSelfSym)()
+	})
+	return taskSelfFallback.port
 }
 
 func (s *SystemLib) MachTimeBaseInfo(info unsafe.Pointer) int32 {

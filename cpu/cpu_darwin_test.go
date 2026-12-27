@@ -10,7 +10,18 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/shirou/gopsutil/v4/internal/common/machtest"
 )
+
+func TestTimesReleasesMachPorts(t *testing.T) {
+	machtest.AssertStableRefs(t, func() {
+		_, err := Times(false)
+		require.NoError(t, err)
+		_, err = Times(true)
+		require.NoError(t, err)
+	})
+}
 
 func TestInfo_AppleSilicon(t *testing.T) {
 	if runtime.GOARCH != "arm64" {

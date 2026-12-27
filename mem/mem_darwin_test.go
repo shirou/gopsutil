@@ -10,7 +10,16 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/shirou/gopsutil/v4/internal/common/machtest"
 )
+
+func TestVirtualMemoryReleasesMachPorts(t *testing.T) {
+	machtest.AssertStableRefs(t, func() {
+		_, err := VirtualMemory()
+		require.NoError(t, err)
+	})
+}
 
 func TestVirtualMemoryDarwin(t *testing.T) {
 	v, err := VirtualMemory()
