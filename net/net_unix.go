@@ -84,6 +84,17 @@ func parseNetLine(line string) (ConnectionStat, error) {
 		return ConnectionStat{}, fmt.Errorf("wrong line,%s", line)
 	}
 
+	if f[4] == "unix" && strings.HasPrefix(f[7], "/") {
+		// lsof prints a space in NAME as is, so a socket path may span
+		// several fields. NODE is empty for a unix socket: NAME is all that
+		// follows the first seven fields.
+		path := line
+		for _, field := range f[:7] {
+			_, path, _ = strings.Cut(path, field)
+		}
+		f = append(f[:7], strings.TrimLeft(path, " \t"))
+	}
+
 	if len(f) == 8 {
 		f = append(f, f[7])
 		f[7] = "unix"
