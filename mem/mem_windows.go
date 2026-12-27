@@ -92,6 +92,21 @@ func SwapMemory() (*SwapMemoryStat, error) {
 }
 
 func SwapMemoryWithContext(_ context.Context) (*SwapMemoryStat, error) {
+	// Get total memory from performance information
+	var perfInfo performanceInformation
+	perfInfo.cb = uint32(unsafe.Sizeof(perfInfo))
+	// GetPerformanceInfo returns 0 for error, in which case we check err,
+	// see https://pkg.go.dev/golang.org/x/sys/windows#LazyProc.Call
+	mem, _, err := procGetPerformanceInfo.Call(uintptr(unsafe.Pointer(&perfInfo)), uintptr(perfInfo.cb))
+	if mem == 0 {
+		return nil, err
+	}
+	total := swapLimitBytes(perfInfo.commitLimit, perfInfo.physicalTotal, perfInfo.pageSize)
+	if total == 0 {
+		// Without a page file the counter below can have no data.
+		return &SwapMemoryStat{}, nil
+	}
+
 	// Use the performance counter to get the swap usage percentage
 	counter, err := common.NewWin32PerformanceCounter("swap_percentage", `\Paging File(_Total)\% Usage`)
 	if err != nil {
@@ -104,24 +119,7 @@ func SwapMemoryWithContext(_ context.Context) (*SwapMemoryStat, error) {
 		return nil, err
 	}
 
-	// Get total memory from performance information
-	var perfInfo performanceInformation
-	perfInfo.cb = uint32(unsafe.Sizeof(perfInfo))
-	// GetPerformanceInfo returns 0 for error, in which case we check err,
-	// see https://pkg.go.dev/golang.org/x/sys/windows#LazyProc.Call
-	mem, _, err := procGetPerformanceInfo.Call(uintptr(unsafe.Pointer(&perfInfo)), uintptr(perfInfo.cb))
-	if mem == 0 {
-		return nil, err
-	}
-	total := swapLimitBytes(perfInfo.commitLimit, perfInfo.physicalTotal, perfInfo.pageSize)
-
-	var used uint64
-	if total > 0 {
-		used = uint64(0.01 * usedPercent * float64(total))
-	} else {
-		usedPercent = 0.0
-		used = 0
-	}
+	used := uint64(0.01 * usedPercent * float64(total))
 
 	ret := &SwapMemoryStat{
 		Total:       total,
