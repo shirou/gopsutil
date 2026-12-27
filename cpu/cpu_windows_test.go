@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -129,4 +130,21 @@ func TestSystemTimes(t *testing.T) {
 	assert.GreaterOrEqual(t, again[0].User, total[0].User)
 	assert.GreaterOrEqual(t, again[0].System, total[0].System)
 	assert.GreaterOrEqual(t, again[0].Idle, total[0].Idle)
+}
+
+func TestParseLogicalProcessorPackageSpansGroups(t *testing.T) {
+	var probe systemLogicalProcessorInformationEx
+	maskOff := int(unsafe.Offsetof(probe.processor) + unsafe.Offsetof(probe.processor.groupMask))
+	gaSize := int(unsafe.Sizeof(groupAffinity{}))
+	total := maskOff + 2*gaSize
+	buf := make([]byte, total)
+	info := (*systemLogicalProcessorInformationEx)(unsafe.Pointer(&buf[0]))
+	info.size = uint32(total)
+	info.processor.groupCount = 2
+	info.processor.groupMask[0] = groupAffinity{mask: 1, group: 0}
+	*(*groupAffinity)(unsafe.Pointer(&buf[maskOff+gaSize])) = groupAffinity{mask: 1 << 3, group: 1}
+
+	records, err := parseLogicalProcessorBuffer(buf)
+	require.NoError(t, err)
+	assert.Equal(t, [][]groupAffinity{{{mask: 1, group: 0}, {mask: 1 << 3, group: 1}}}, records)
 }
