@@ -39,7 +39,7 @@ func TestOpenIOCounterDevice(t *testing.T) {
 			if h != windows.InvalidHandle {
 				t.Cleanup(func() { assert.NoError(t, windows.CloseHandle(h)) })
 			}
-			assert.ErrorIs(t, err, tc.err)
+			require.ErrorIs(t, err, tc.err)
 			assert.Equal(t, tc.open, h != windows.InvalidHandle)
 		})
 	}
