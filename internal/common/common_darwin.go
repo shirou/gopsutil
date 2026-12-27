@@ -590,14 +590,18 @@ func NewSMC() (*SMC, error) {
 	if service == 0 {
 		return nil, fmt.Errorf("ERROR: %s NOT FOUND", ioServiceSMC)
 	}
+	defer iokit.IOObjectRelease(service)
 
+	sys, err := NewSystemLib()
+	if err != nil {
+		return nil, err
+	}
+	defer sys.Close()
 	var conn uint32
-	machTaskSelf := getFunc[MachTaskSelfFunc](iokit.library, "mach_task_self")
-	if result := iokit.IOServiceOpen(service, machTaskSelf(), 0, &conn); result != 0 {
+	if result := iokit.IOServiceOpen(service, sys.MachTaskSelf(), 0, &conn); result != 0 {
 		return nil, errors.New("ERROR: IOServiceOpen failed")
 	}
 
-	iokit.IOObjectRelease(service)
 	return &SMC{
 		lib:  iokit,
 		conn: conn,
