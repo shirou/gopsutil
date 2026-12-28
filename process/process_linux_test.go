@@ -563,6 +563,24 @@ func TestProcessMemoryMaps(t *testing.T) {
 	require.Equal(t, expected, maps)
 }
 
+func TestMemoryMapsPreservesPathWhitespace(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "42"), 0o700))
+	t.Setenv("HOST_PROC", root)
+
+	const path = "/tmp/mapped  file\tname "
+	const smaps = "1000-2000 r--p 00000000 08:01 123     " + path + "\nSize: 4 kB\n" +
+		"2000-3000 rw-p 00000000 00:00 0\nSize: 4 kB\n"
+	require.NoError(t, os.WriteFile(filepath.Join(root, "42", "smaps"), []byte(smaps), 0o600))
+
+	p := &Process{Pid: 42}
+	maps, err := p.MemoryMapsWithContext(t.Context(), false)
+	require.NoError(t, err)
+	require.Len(t, *maps, 2)
+	assert.Equal(t, path, (*maps)[0].Path)
+	assert.Empty(t, (*maps)[1].Path)
+}
+
 func TestNameUnescapesStatusName(t *testing.T) {
 	const pid = 4343
 	dir := t.TempDir()
