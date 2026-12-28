@@ -116,8 +116,28 @@ func (p *Process) createTimeWithContext(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	// Keep the first value: it identifies the process p was created for.
+	// It is atomic because CPUPercent also calls this function, and it can run
+	// concurrently.
+	p.startTicks.CompareAndSwap(0, startTime)
 	bootTime, _ := common.BootTimeWithContext(ctx, enableBootTimeCache)
 	return int64((startTime * 1000 / uint64(clockTicks)) + uint64(bootTime*1000)), nil
+}
+
+// isSameProcessWithContext reports whether the PID still belongs to the process
+// p was created for. It compares the raw start time instead of createTime,
+// because createTime includes the boot time, which can change while the process
+// is running. It returns true when the start time of p is not known.
+func (p *Process) isSameProcessWithContext(ctx context.Context) (bool, error) {
+	startTicks := p.startTicks.Load()
+	if startTicks == 0 {
+		return true, nil
+	}
+	_, _, _, startTime, _, _, _, err := p.fillFromStatWithContext(ctx)
+	if err != nil {
+		return false, err
+	}
+	return startTime == startTicks, nil
 }
 
 func (p *Process) CwdWithContext(ctx context.Context) (string, error) {

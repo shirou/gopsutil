@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -104,4 +105,62 @@ func TestNameCustomArgv0(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEqual(t, "spoofed", name)
 	assert.Truef(t, strings.HasPrefix(filepath.Base(path), name), "Name %q is not a prefix of %q", name, filepath.Base(path))
+}
+
+func startSleep(t *testing.T) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(context.Background(), "sleep", "60")
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	return cmd
+}
+
+func requireKilled(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+	require.Error(t, cmd.Wait())
+	status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	require.True(t, ok)
+	require.Equal(t, unix.SIGKILL, status.Signal())
+}
+
+func TestSignalReusedPid(t *testing.T) {
+	cmd := startSleep(t)
+	p, err := NewProcess(int32(cmd.Process.Pid))
+	require.NoError(t, err)
+
+	// Same PID, but another start time: the PID was reused.
+	stale, err := NewProcess(p.Pid)
+	require.NoError(t, err)
+	stale.createTime -= 1000
+	stale.startTicks.Add(1)
+	require.ErrorIs(t, stale.Suspend(), ErrorProcessNotRunning)
+	require.ErrorIs(t, stale.Resume(), ErrorProcessNotRunning)
+	require.ErrorIs(t, stale.Terminate(), ErrorProcessNotRunning)
+	require.ErrorIs(t, stale.Kill(), ErrorProcessNotRunning)
+	require.ErrorIs(t, stale.SendSignal(unix.SIGTERM), ErrorProcessNotRunning)
+
+	// The process was not killed, and its own Process can still signal it.
+	require.NoError(t, p.Suspend())
+	require.NoError(t, p.Resume())
+	require.NoError(t, p.Kill())
+	requireKilled(t, cmd)
+}
+
+func TestSignalUnknownCreateTime(t *testing.T) {
+	cmd := startSleep(t)
+	require.NoError(t, (&Process{Pid: int32(cmd.Process.Pid)}).Kill())
+	requireKilled(t, cmd)
+}
+
+func TestSignalExitedProcess(t *testing.T) {
+	cmd := startSleep(t)
+	p, err := NewProcess(int32(cmd.Process.Pid))
+	require.NoError(t, err)
+	require.NoError(t, p.Kill())
+	requireKilled(t, cmd)
+
+	require.ErrorIs(t, p.Kill(), os.ErrProcessDone)
 }

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/cpu"
@@ -40,6 +41,7 @@ type Process struct {
 	sigInfo        *SignalInfoStat
 	queuedSignals  uint64 // for linux RLIMIT_SIGPENDING
 	createTime     int64
+	startTicks     atomic.Uint64 // for linux, start time in clock ticks after boot
 
 	lastCPUTimes *cpu.TimesStat
 	lastCPUTime  time.Time
@@ -578,6 +580,13 @@ func (p *Process) Tgid() (int32, error) {
 }
 
 // SendSignal sends a unix.Signal to the process.
+//
+// SendSignal, Suspend, Resume, Terminate and Kill return ErrorProcessNotRunning
+// without doing anything when they find that the PID has been reused by another
+// process. This check needs the create time, so it is skipped when the create
+// time is not available, for example on OpenBSD and Solaris. Without a pidfd on
+// POSIX, the PID can still be reused just after the check. On POSIX they return
+// os.ErrProcessDone when the process has exited and the PID is not reused.
 func (p *Process) SendSignal(sig Signal) error {
 	return p.SendSignalWithContext(context.Background(), sig)
 }
