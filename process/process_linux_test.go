@@ -679,3 +679,28 @@ func BenchmarkPids(b *testing.B) {
 		_, _ = Pids()
 	}
 }
+
+// The boot time can change while a process is running, and createTime changes
+// with it. The process must still accept signals.
+func TestSignalAfterBootTimeChange(t *testing.T) {
+	cmd := startSleep(t)
+	p, err := NewProcess(int32(cmd.Process.Pid))
+	require.NoError(t, err)
+	// Without this value the check is skipped.
+	require.NotZero(t, p.startTicks.Load())
+	p.createTime += 1000
+	require.NoError(t, p.Kill())
+	requireKilled(t, cmd)
+}
+
+// CPUPercent reads the start time again. It must not replace the saved value
+// with the start time of the process that reused the PID.
+func TestSignalReusedPidAfterCPUPercent(t *testing.T) {
+	cmd := startSleep(t)
+	stale, err := NewProcess(int32(cmd.Process.Pid))
+	require.NoError(t, err)
+	stale.startTicks.Add(1)
+	_, err = stale.CPUPercent()
+	require.NoError(t, err)
+	require.ErrorIs(t, stale.Kill(), ErrorProcessNotRunning)
+}
