@@ -4,6 +4,7 @@
 package cpu
 
 import (
+	"context"
 	"os"
 	"runtime"
 	"testing"
@@ -13,6 +14,23 @@ import (
 
 	"github.com/shirou/gopsutil/v4/internal/common/machtest"
 )
+
+func TestTimesWithContextCanceled(t *testing.T) {
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, stop := context.WithTimeout(t.Context(), 0)
+	defer stop()
+
+	for _, percpu := range []bool{false, true} {
+		times, err := TimesWithContext(canceled, percpu)
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Nil(t, times)
+
+		times, err = TimesWithContext(expired, percpu)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Nil(t, times)
+	}
+}
 
 func TestTimesReleasesMachPorts(t *testing.T) {
 	machtest.AssertStableRefs(t, func() {

@@ -60,18 +60,32 @@ func Times(percpu bool) ([]TimesStat, error) {
 	return TimesWithContext(context.Background(), percpu)
 }
 
-func TimesWithContext(_ context.Context, percpu bool) ([]TimesStat, error) {
+func TimesWithContext(ctx context.Context, percpu bool) ([]TimesStat, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	sys, err := common.NewSystemLib()
 	if err != nil {
 		return nil, err
 	}
 	defer sys.Close()
 
+	var times []TimesStat
 	if percpu {
-		return perCPUTimes(sys)
+		times, err = perCPUTimes(sys)
+	} else {
+		times, err = allCPUTimes(sys)
 	}
-
-	return allCPUTimes(sys)
+	if err != nil {
+		return nil, err
+	}
+	// The Mach calls are synchronous. Discard a sample canceled during collection
+	// before PercentWithContext can use it as the next baseline.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return times, nil
 }
 
 // Returns only one CPUInfoStat on FreeBSD
