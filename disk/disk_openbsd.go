@@ -31,7 +31,7 @@ func PartitionsWithContext(_ context.Context, _ bool) ([]PartitionStat, error) {
 		stat := &fs[i]
 		opts := []string{"rw"}
 		if stat.F_flags&unix.MNT_RDONLY != 0 {
-			opts = []string{"rw"}
+			opts = []string{"ro"}
 		}
 		if stat.F_flags&unix.MNT_SYNCHRONOUS != 0 {
 			opts = append(opts, "sync")
