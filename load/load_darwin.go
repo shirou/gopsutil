@@ -54,7 +54,11 @@ func MiscWithContext(ctx context.Context) (*MiscStat, error) {
 	lines := strings.Split(string(out), "\n")
 
 	ret := MiscStat{}
-	for _, l := range lines {
+	for _, l := range lines[1:] { // Skip the STAT header.
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		ret.ProcsTotal++
 		if strings.Contains(l, "R") {
 			ret.ProcsRunning++
 		} else if strings.Contains(l, "U") {
