@@ -48,8 +48,8 @@ func (*ExWindows) VirtualMemory() (*ExVirtualMemory, error) {
 	}
 
 	ret := &ExVirtualMemory{
-		CommitLimit:   perfInfo.commitLimit * perfInfo.pageSize,
-		CommitTotal:   perfInfo.commitTotal * perfInfo.pageSize,
+		CommitLimit:   uint64(perfInfo.commitLimit) * uint64(perfInfo.pageSize),
+		CommitTotal:   uint64(perfInfo.commitTotal) * uint64(perfInfo.pageSize),
 		VirtualTotal:  memInfo.ullTotalVirtual,
 		VirtualAvail:  memInfo.ullAvailVirtual,
 		PhysTotal:     memInfo.ullTotalPhys,
