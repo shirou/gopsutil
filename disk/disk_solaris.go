@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -23,66 +22,13 @@ import (
 )
 
 const (
-	// _DEFAULT_NUM_MOUNTS is set to `cat /etc/mnttab | wc -l` rounded up to the
-	// nearest power of two.
-	_DEFAULT_NUM_MOUNTS = 32
-
 	// _MNTTAB default place to read mount information
 	_MNTTAB = "/etc/mnttab"
 )
 
-// A blacklist of read-only virtual filesystems.  Writable filesystems are of
-// operational concern and must not be included in this list.
-var fsTypeBlacklist = map[string]struct{}{
-	"ctfs":   {},
-	"dev":    {},
-	"fd":     {},
-	"lofs":   {},
-	"lxproc": {},
-	"mntfs":  {},
-	"objfs":  {},
-	"proc":   {},
-}
-
 func PartitionsWithContext(_ context.Context, _ bool) ([]PartitionStat, error) {
-	ret := make([]PartitionStat, 0, _DEFAULT_NUM_MOUNTS)
-
-	// Scan mnttab(4)
-	f, err := os.Open(_MNTTAB)
-	if err != nil {
-	}
-	defer func() {
-		if err == nil {
-			err = f.Close()
-		} else {
-			f.Close()
-		}
-	}()
-
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		fields := strings.Split(scanner.Text(), "\t")
-
-		if _, found := fsTypeBlacklist[fields[2]]; found {
-			continue
-		}
-
-		ret = append(ret, PartitionStat{
-			// NOTE(seanc@): Device isn't exactly accurate: from mnttab(4): "The name
-			// of the resource that has been mounted."  Ideally this value would come
-			// from Statvfs_t.Fsid but I'm leaving it to the caller to traverse
-			// unix.Statvfs().
-			Device:     fields[0],
-			Mountpoint: fields[1],
-			Fstype:     fields[2],
-			Opts:       strings.Split(fields[3], ","),
-		})
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("unable to scan %q: %w", _MNTTAB, err)
-	}
-
-	return ret, err
+	// Device is the mnttab resource name, not Statvfs_t.Fsid.
+	return readMnttab(_MNTTAB)
 }
 
 var kstatSplit = regexp.MustCompile(`[:\s]+`)
