@@ -201,3 +201,18 @@ func TestInvokeCommandWithContextMissingCommand(t *testing.T) {
 	require.ErrorIs(t, err, exec.ErrNotFound)
 	assert.Contains(t, err.Error(), "gopsutil-no-such-command -x:")
 }
+
+func TestReadLinesOffsetNPastEOFWithoutTrailingNewline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lines")
+	require.NoError(t, os.WriteFile(path, []byte("one\ntwo\nthree"), 0o600))
+
+	// The offset is past the last line, so nothing may be returned even
+	// though the last line has no trailing newline.
+	ret, err := ReadLinesOffsetN(path, 3, 2)
+	require.NoError(t, err)
+	assert.Empty(t, ret)
+
+	ret, err = ReadLinesOffsetN(path, 2, 2)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"three"}, ret)
+}
