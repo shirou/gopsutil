@@ -452,6 +452,19 @@ func (p *Process) ConnectionsMaxWithContext(ctx context.Context, maxConn int) ([
 	return net.ConnectionsPidMaxWithContext(ctx, "all", p.Pid, maxConn)
 }
 
+func smapsMappingPath(header string) string {
+	// Skip the address, permissions, offset, device and inode. Whitespace
+	// after the pathname starts is part of the name, even at the end.
+	for range 5 {
+		i := strings.IndexAny(header, " \t")
+		if i < 0 {
+			return ""
+		}
+		header = strings.TrimLeft(header[i:], " \t")
+	}
+	return header
+}
+
 func (p *Process) MemoryMapsWithContext(ctx context.Context, grouped bool) (*[]MemoryMapsStat, error) {
 	pid := p.Pid
 	var ret []MemoryMapsStat
@@ -472,11 +485,8 @@ func (p *Process) MemoryMapsWithContext(ctx context.Context, grouped bool) (*[]M
 	lines := strings.Split(string(contents), "\n")
 
 	// function of parsing a block
-	getBlock := func(firstLine []string, block []string) (MemoryMapsStat, error) {
-		m := MemoryMapsStat{}
-		if len(firstLine) >= 6 {
-			m.Path = strings.Join(firstLine[5:], " ")
-		}
+	getBlock := func(firstLine string, block []string) (MemoryMapsStat, error) {
+		m := MemoryMapsStat{Path: smapsMappingPath(firstLine)}
 
 		for _, line := range block {
 			if strings.Contains(line, "VmFlags") {
@@ -518,14 +528,14 @@ func (p *Process) MemoryMapsWithContext(ctx context.Context, grouped bool) (*[]M
 		return m, nil
 	}
 
-	var firstLine []string
+	var firstLine string
 	blocks := make([]string, 0, 16)
 
 	for i, line := range lines {
 		fields := strings.Fields(line)
 		if (len(fields) > 0 && !strings.HasSuffix(fields[0], ":")) || i == len(lines)-1 {
 			// new block section
-			if len(firstLine) > 0 && len(blocks) > 0 {
+			if firstLine != "" && len(blocks) > 0 {
 				g, err := getBlock(firstLine, blocks)
 				if err != nil {
 					return &ret, err
@@ -547,7 +557,7 @@ func (p *Process) MemoryMapsWithContext(ctx context.Context, grouped bool) (*[]M
 			}
 			// starts new block
 			blocks = make([]string, 0, 16)
-			firstLine = fields
+			firstLine = strings.TrimLeft(line, " \t")
 		} else {
 			blocks = append(blocks, line)
 		}
