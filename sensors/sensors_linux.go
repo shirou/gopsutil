@@ -127,21 +127,27 @@ func TemperaturesWithContext(ctx context.Context) ([]TemperatureStat, error) {
 }
 
 func getTemperatureFiles(ctx context.Context) ([]string, error) {
-	var files []string
-	var err error
+	dirs, err := filepath.Glob(common.HostSysWithContext(ctx, "/class/hwmon/hwmon*"))
+	if err != nil {
+		return nil, err
+	}
 
 	// Only the temp*_input file provides current temperature
 	// value in millidegree Celsius as reported by the temperature to the device:
 	// https://www.kernel.org/doc/Documentation/hwmon/sysfs-interface
-	if files, err = filepath.Glob(common.HostSysWithContext(ctx, "/class/hwmon/hwmon*/temp*_input")); err != nil {
-		return nil, err
-	}
-
-	if len(files) == 0 {
-		// CentOS has an intermediate /device directory:
-		// https://github.com/giampaolo/psutil/issues/971
-		if files, err = filepath.Glob(common.HostSysWithContext(ctx, "/class/hwmon/hwmon*/device/temp*_input")); err != nil {
-			return nil, err
+	var files []string
+	for _, dir := range dirs {
+		// Some drivers expose inputs under device/. Fall back per chip
+		// because both layouts can occur on the same system.
+		for _, pattern := range []string{"temp*_input", "device/temp*_input"} {
+			inputs, err := filepath.Glob(filepath.Join(dir, pattern))
+			if err != nil {
+				return nil, err
+			}
+			if len(inputs) > 0 {
+				files = append(files, inputs...)
+				break
+			}
 		}
 	}
 
