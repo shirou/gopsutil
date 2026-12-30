@@ -19,6 +19,9 @@ import (
 // cachedBootTime must be accessed via atomic.Load/StoreUint64
 var cachedBootTime uint64
 
+// cachedStatBootTime must be accessed via atomic.Load/StoreUint64
+var cachedStatBootTime uint64
+
 func NumProcs() (uint64, error) {
 	return NumProcsWithContext(context.Background())
 }
@@ -101,6 +104,27 @@ func BootTimeWithContext(ctx context.Context, enableCache bool) (uint64, error) 
 	}
 
 	return uint64(t), nil
+}
+
+// StatBootTimeWithContext returns the btime of /proc/stat. The start time in
+// /proc/(pid)/stat counts from this moment. BootTimeWithContext can return the
+// start time of the container instead, because LXCFS replaces /proc/uptime.
+func StatBootTimeWithContext(ctx context.Context, enableCache bool) (uint64, error) {
+	if enableCache {
+		t := atomic.LoadUint64(&cachedStatBootTime)
+		if t != 0 {
+			return t, nil
+		}
+	}
+
+	t, err := readBootTimeStat(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if enableCache {
+		atomic.StoreUint64(&cachedStatBootTime, t)
+	}
+	return t, nil
 }
 
 func handleBootTimeFileReadErr(err error) (uint64, error) {

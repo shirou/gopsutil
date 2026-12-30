@@ -418,11 +418,12 @@ func TestCPUPercentExcludesBlockIODelay(t *testing.T) {
 	// The fake clock does not move during the test, so the process life is
 	// exactly lifeSec.
 	synctest.Test(t, func(t *testing.T) {
-		// BootTime reads btime in stat, or uptime inside a docker or lxc guest.
 		dir := t.TempDir()
 		btime := strconv.FormatInt(time.Now().Unix()-uptimeSec, 10)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "stat"), []byte("btime "+btime+"\n"), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "uptime"), []byte(strconv.Itoa(uptimeSec)+".00 0.00\n"), 0o600))
+		// Inside a container LXCFS replaces uptime, but not btime. The container
+		// started after the host, so this value must not be used here.
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "uptime"), []byte("5.00 0.00\n"), 0o600))
 
 		fields := make([]string, 50)
 		for i := range fields {
@@ -441,6 +442,10 @@ func TestCPUPercentExcludesBlockIODelay(t *testing.T) {
 		t.Setenv("HOST_PROC", dir)
 
 		p := &Process{Pid: pid}
+		createTime, err := p.CreateTimeWithContext(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, time.Now().Unix()-lifeSec, createTime/1000)
+
 		// The block I/O delay is read, so the next check means something.
 		times, err := p.TimesWithContext(t.Context())
 		require.NoError(t, err)
