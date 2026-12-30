@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/windows"
+
+	"github.com/shirou/gopsutil/v4/internal/common"
 )
 
 func TestParseCommandLineInformation(t *testing.T) {
@@ -171,4 +173,29 @@ func TestOpenFilesFd(t *testing.T) {
 		}
 	}
 	assert.Equal(t, want, got)
+}
+
+// TestOpenFilesDuplicateNotInheritable checks that the handles OpenFiles
+// duplicates out of a process cannot be inherited, so a child process started
+// while a scan is in flight does not get a usable copy of them.
+func TestOpenFilesDuplicateNotInheritable(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "gopsutil")
+	require.NoError(t, err)
+	defer f.Close()
+
+	currentProcess, err := windows.GetCurrentProcess()
+	require.NoError(t, err)
+	self, err := windows.OpenProcess(common.ProcessQueryInformation, false, uint32(os.Getpid()))
+	require.NoError(t, err)
+	defer windows.CloseHandle(self)
+
+	dup, err := duplicateOpenFile(self, currentProcess, f.Fd())
+	require.NoError(t, err)
+	defer windows.CloseHandle(dup)
+
+	var flags uint32
+	r, _, errno := common.Modkernel32.NewProc("GetHandleInformation").Call(
+		uintptr(dup), uintptr(unsafe.Pointer(&flags)))
+	require.NotZero(t, r, errno)
+	assert.Zero(t, flags&windows.HANDLE_FLAG_INHERIT)
 }

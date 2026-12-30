@@ -699,6 +699,20 @@ func (p *Process) ChildrenWithContext(ctx context.Context) ([]*Process, error) {
 	return out, nil
 }
 
+// duplicateOpenFile copies handle h out of process into the current process.
+// The copy is deliberately not inheritable: it is only read and closed here,
+// and it carries the access rights of the source handle, so a child process
+// created while a scan is in flight would otherwise be handed a working copy
+// of a file handle it has no rights to open itself.
+func duplicateOpenFile(process, currentProcess windows.Handle, h uintptr) (windows.Handle, error) {
+	var file windows.Handle
+	if err := windows.DuplicateHandle(process, windows.Handle(h), currentProcess, &file,
+		0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		return 0, err
+	}
+	return file, nil
+}
+
 func (p *Process) OpenFilesWithContext(ctx context.Context) ([]OpenFilesStat, error) {
 	files := make([]OpenFilesStat, 0)
 	fileExists := make(map[string]bool)
@@ -739,15 +753,13 @@ func (p *Process) OpenFilesWithContext(ctx context.Context) ([]OpenFilesStat, er
 	}
 
 	for _, handle := range handles {
-		var file uintptr
 		if int32(handle.UniqueProcessId) != p.Pid {
 			continue
 		}
-		if windows.DuplicateHandle(process, windows.Handle(handle.HandleValue), currentProcess, (*windows.Handle)(&file),
-			0, true, windows.DUPLICATE_SAME_ACCESS) != nil {
+		h, err := duplicateOpenFile(process, currentProcess, handle.HandleValue)
+		if err != nil {
 			continue
 		}
-		h := windows.Handle(file)
 
 		fileType, err := windows.GetFileType(h)
 		if err != nil || fileType != windows.FILE_TYPE_DISK {
