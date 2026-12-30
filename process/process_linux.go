@@ -120,7 +120,7 @@ func (p *Process) createTimeWithContext(ctx context.Context) (int64, error) {
 	// It is atomic because CPUPercent also calls this function, and it can run
 	// concurrently.
 	p.startTicks.CompareAndSwap(0, startTime)
-	bootTime, _ := common.BootTimeWithContext(ctx, enableBootTimeCache)
+	bootTime, _ := common.StatBootTimeWithContext(ctx, enableBootTimeCache)
 	return int64((startTime * 1000 / uint64(clockTicks)) + uint64(bootTime*1000)), nil
 }
 
