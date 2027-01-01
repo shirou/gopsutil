@@ -11,13 +11,35 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 )
 
-// cachedBootTime must be accessed via atomic.Load/StoreUint64
-var cachedBootTime uint64
+// Boot time and virtualization results are cached per host root: a context
+// may point HOST_PROC/HOST_ETC/HOST_ROOT at a different host (for example a
+// mounted container root), and such a context must not receive the values
+// cached for another root.
+var (
+	cachedBootTimes     = make(map[string]uint64)
+	cachedBootTimeMutex sync.RWMutex
+)
+
+func hostRootCacheKey(ctx context.Context) string {
+	return HostProcWithContext(ctx) + "\x00" + HostEtcWithContext(ctx) + "\x00" + HostRootWithContext(ctx)
+}
+
+func cachedBootTime(ctx context.Context) (uint64, bool) {
+	cachedBootTimeMutex.RLock()
+	defer cachedBootTimeMutex.RUnlock()
+	t, ok := cachedBootTimes[hostRootCacheKey(ctx)]
+	return t, ok
+}
+
+func storeCachedBootTime(ctx context.Context, t uint64) {
+	cachedBootTimeMutex.Lock()
+	defer cachedBootTimeMutex.Unlock()
+	cachedBootTimes[hostRootCacheKey(ctx)] = t
+}
 
 func NumProcs() (uint64, error) {
 	return NumProcsWithContext(context.Background())
@@ -47,8 +69,7 @@ func NumProcsWithContext(ctx context.Context) (uint64, error) {
 
 func BootTimeWithContext(ctx context.Context, enableCache bool) (uint64, error) {
 	if enableCache {
-		t := atomic.LoadUint64(&cachedBootTime)
-		if t != 0 {
+		if t, ok := cachedBootTime(ctx); ok && t != 0 {
 			return t, nil
 		}
 	}
@@ -73,7 +94,7 @@ func BootTimeWithContext(ctx context.Context, enableCache bool) (uint64, error) 
 			return 0, err
 		}
 		if enableCache {
-			atomic.StoreUint64(&cachedBootTime, t)
+			storeCachedBootTime(ctx, t)
 		}
 
 		return t, nil
@@ -97,7 +118,7 @@ func BootTimeWithContext(ctx context.Context, enableCache bool) (uint64, error) 
 	t := currentTime - b
 
 	if enableCache {
-		atomic.StoreUint64(&cachedBootTime, uint64(t))
+		storeCachedBootTime(ctx, uint64(t))
 	}
 
 	return uint64(t), nil
@@ -143,22 +164,23 @@ func Virtualization() (string, string, error) {
 	return VirtualizationWithContext(context.Background())
 }
 
-// required variables for concurrency safe virtualization caching
+// required variables for concurrency safe virtualization caching, keyed by
+// host root for the same reason as the boot time cache above
 var (
-	cachedVirtMap   map[string]string
+	cachedVirtMap   = make(map[string][2]string)
 	cachedVirtMutex sync.RWMutex
-	cachedVirtOnce  sync.Once
 )
 
 func VirtualizationWithContext(ctx context.Context) (string, string, error) {
 	var system, role string
 
-	// if cached already, return from cache
-	cachedVirtMutex.RLock() // unlock won't be deferred so concurrent reads don't wait for long
-	if cachedVirtMap != nil {
-		cachedSystem, cachedRole := cachedVirtMap["system"], cachedVirtMap["role"]
+	cacheKey := hostRootCacheKey(ctx)
+
+	// if cached already for this host root, return from cache
+	cachedVirtMutex.RLock()
+	if cached, ok := cachedVirtMap[cacheKey]; ok {
 		cachedVirtMutex.RUnlock()
-		return cachedSystem, cachedRole, nil
+		return cached[0], cached[1], nil
 	}
 	cachedVirtMutex.RUnlock()
 
@@ -289,15 +311,15 @@ func VirtualizationWithContext(ctx context.Context) (string, string, error) {
 		role = "guest"
 	}
 
-	// before returning for the first time, cache the system and role
-	cachedVirtOnce.Do(func() {
-		cachedVirtMutex.Lock()
-		defer cachedVirtMutex.Unlock()
-		cachedVirtMap = map[string]string{
-			"system": system,
-			"role":   role,
-		}
-	})
+	cachedVirtMutex.Lock()
+	if cached, ok := cachedVirtMap[cacheKey]; ok {
+		// A concurrent call for the same root finished first; return its
+		// result so callers for one root agree.
+		cachedVirtMutex.Unlock()
+		return cached[0], cached[1], nil
+	}
+	cachedVirtMap[cacheKey] = [2]string{system, role}
+	cachedVirtMutex.Unlock()
 
 	return system, role, nil
 }
