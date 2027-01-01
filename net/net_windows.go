@@ -142,6 +142,22 @@ type mibIfRow2 struct {
 	OutQLen                     uint64
 }
 
+// newIOCountersStatFromIfRow2 counts all packets. The NUcast fields hold the
+// multicast and broadcast packets, which the Ucast fields leave out.
+func newIOCountersStatFromIfRow2(name string, row *mibIfRow2) IOCountersStat {
+	return IOCountersStat{
+		Name:        name,
+		BytesSent:   row.OutOctets,
+		BytesRecv:   row.InOctets,
+		PacketsSent: row.OutUcastPkts + row.OutNUcastPkts,
+		PacketsRecv: row.InUcastPkts + row.InNUcastPkts,
+		Errin:       row.InErrors,
+		Errout:      row.OutErrors,
+		Dropin:      row.InDiscards,
+		Dropout:     row.OutDiscards,
+	}
+}
+
 func IOCountersWithContext(_ context.Context, pernic bool) ([]IOCountersStat, error) {
 	ifs, err := net.Interfaces()
 	if err != nil {
@@ -152,25 +168,12 @@ func IOCountersWithContext(_ context.Context, pernic bool) ([]IOCountersStat, er
 	err = procGetIfEntry2.Find()
 	if err == nil { // Vista+, uint64 values (issue#693)
 		for _, ifi := range ifs {
-			c := IOCountersStat{
-				Name: ifi.Name,
-			}
-
 			row := mibIfRow2{InterfaceIndex: uint32(ifi.Index)}
 			ret, _, err := procGetIfEntry2.Call(uintptr(unsafe.Pointer(&row)))
 			if ret != 0 {
 				return nil, os.NewSyscallError("GetIfEntry2", err)
 			}
-			c.BytesSent = uint64(row.OutOctets)
-			c.BytesRecv = uint64(row.InOctets)
-			c.PacketsSent = uint64(row.OutUcastPkts)
-			c.PacketsRecv = uint64(row.InUcastPkts)
-			c.Errin = uint64(row.InErrors)
-			c.Errout = uint64(row.OutErrors)
-			c.Dropin = uint64(row.InDiscards)
-			c.Dropout = uint64(row.OutDiscards)
-
-			counters = append(counters, c)
+			counters = append(counters, newIOCountersStatFromIfRow2(ifi.Name, &row))
 		}
 	} else { // WinXP fallback, uint32 values
 		for _, ifi := range ifs {
@@ -185,8 +188,8 @@ func IOCountersWithContext(_ context.Context, pernic bool) ([]IOCountersStat, er
 			}
 			c.BytesSent = uint64(row.OutOctets)
 			c.BytesRecv = uint64(row.InOctets)
-			c.PacketsSent = uint64(row.OutUcastPkts)
-			c.PacketsRecv = uint64(row.InUcastPkts)
+			c.PacketsSent = uint64(row.OutUcastPkts) + uint64(row.OutNUcastPkts)
+			c.PacketsRecv = uint64(row.InUcastPkts) + uint64(row.InNUcastPkts)
 			c.Errin = uint64(row.InErrors)
 			c.Errout = uint64(row.OutErrors)
 			c.Dropin = uint64(row.InDiscards)
