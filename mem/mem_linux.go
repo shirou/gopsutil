@@ -504,7 +504,7 @@ func parseSwapsFile(ctx context.Context, r io.Reader) ([]*SwapDevice, error) {
 
 	var swapDevices []*SwapDevice
 	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
+		fields := common.FieldsSpaceTab(scanner.Text())
 		if len(fields) <= usedCol {
 			return nil, fmt.Errorf("couldn't parse %q: too few fields", swapsFilePath)
 		}
