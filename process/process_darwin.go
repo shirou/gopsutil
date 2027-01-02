@@ -523,6 +523,28 @@ func (p *Process) cmdlineSlice() ([]string, error) {
 	return parseCmdline(pargs[4:], nargs), nil
 }
 
+// argvIndex returns the index of argv[0] in a kern.procargs2 buffer split at
+// its NULs, where chunks[0] is exec_path.
+//
+// XNU pads exec_path with NULs up to the next pointer boundary, counted from
+// the start of exec_path, and argv[0] starts there. An empty chunk before the
+// boundary is padding; one at the boundary is an empty argv[0]. If something
+// other than padding comes before the boundary, the layout is not the expected
+// one and the first non-empty chunk is taken as argv[0].
+func argvIndex(chunks [][]byte) int {
+	// Go only supports macOS versions that run 64-bit processes exclusively.
+	const ptrSize = 8
+
+	// NULs from the end of exec_path to the boundary, its terminator included.
+	nuls := ptrSize - len(chunks[0])%ptrSize
+	for i := 1; i < len(chunks); i++ {
+		if i == nuls || len(chunks[i]) != 0 {
+			return i
+		}
+	}
+	return len(chunks)
+}
+
 // parseCmdline extracts argv from the kern.procargs2 buffer with the leading
 // nargs int already stripped. Layout:
 //
@@ -530,22 +552,15 @@ func (p *Process) cmdlineSlice() ([]string, error) {
 //
 // Empty argv elements within the nargs count are preserved — skipping them
 // would advance past argv[nargs-1] into envp, leaking environment values
-// (potentially secrets) into Cmdline output.
-//
-// Known limitation: a process whose argv[0] is itself an empty string is
-// indistinguishable from padding by this parser, since XNU does not expose
-// the exec/argv alignment boundary. Such a process will still see one envp
-// entry leak. Fixing it requires libgetargv-style alignment math against
-// the XNU exec layout, which is out of scope for this change.
+// (potentially secrets) into Cmdline output. argvIndex keeps an empty argv[0]
+// apart from the padding in front of it for the same reason.
 func parseCmdline(args []byte, nargs int) []string {
 	chunks := bytes.Split(args, []byte{0})
 	if len(chunks) <= 1 {
 		return nil
 	}
 	// Skip exec_path (chunks[0]) and any padding NULs before argv[0].
-	i := 1
-	for ; i < len(chunks) && len(chunks[i]) == 0; i++ {
-	}
+	i := argvIndex(chunks)
 	if nargs > len(chunks)-i {
 		nargs = len(chunks) - i
 	}
@@ -728,9 +743,7 @@ func parseEnviron(args []byte, nargs int) []string {
 	}
 
 	// Skip exec_path (chunks[0]) and the padding that follows it.
-	i := 1
-	for ; i < len(chunks) && len(chunks[i]) == 0; i++ {
-	}
+	i := argvIndex(chunks)
 
 	if nargs > len(chunks)-i {
 		nargs = len(chunks) - i

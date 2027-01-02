@@ -4,10 +4,15 @@
 package process
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/stretchr/testify/assert"
@@ -68,44 +73,74 @@ func TestParseCmdline(t *testing.T) {
 	}{
 		{
 			name:  "normal argv stops before envp",
-			input: []byte("/bin/sh\x00\x00sh\x00-c\x00echo hi\x00HOME=/root\x00PATH=/bin\x00"),
+			input: []byte("/bin/sh\x00sh\x00-c\x00echo hi\x00HOME=/root\x00PATH=/bin\x00"),
 			nargs: 3,
 			want:  []string{"sh", "-c", "echo hi"},
 		},
 		{
 			name:  "empty argv element does not leak envp",
-			input: []byte("/bin/sh\x00\x00sh\x00\x00after\x00SECRET=hunter2\x00"),
+			input: []byte("/bin/sh\x00sh\x00\x00after\x00SECRET=hunter2\x00"),
 			nargs: 3,
 			want:  []string{"sh", "", "after"},
 		},
 		{
 			name:  "multiple padding NULs between exec_path and argv",
-			input: []byte("/usr/bin/prog\x00\x00\x00\x00\x00prog\x00arg1\x00ENV=value\x00"),
+			input: []byte("/usr/bin/prog\x00\x00\x00prog\x00arg1\x00ENV=value\x00"),
 			nargs: 2,
 			want:  []string{"prog", "arg1"},
 		},
 		{
 			name:  "trailing empty argv element preserved",
-			input: []byte("/bin/cmd\x00\x00cmd\x00arg\x00\x00ENV=x\x00"),
+			input: []byte("/bin/cmd\x00\x00\x00\x00\x00\x00\x00\x00cmd\x00arg\x00\x00ENV=x\x00"),
 			nargs: 3,
 			want:  []string{"cmd", "arg", ""},
 		},
 		{
 			name:  "no env present",
-			input: []byte("/bin/cmd\x00\x00cmd\x00only\x00"),
+			input: []byte("/bin/cmd\x00\x00\x00\x00\x00\x00\x00\x00cmd\x00only\x00"),
 			nargs: 2,
 			want:  []string{"cmd", "only"},
 		},
 		{
 			name:  "nargs larger than available chunks does not panic",
-			input: []byte("/bin/cmd\x00\x00cmd\x00arg\x00"),
+			input: []byte("/bin/cmd\x00\x00\x00\x00\x00\x00\x00\x00cmd\x00arg\x00"),
 			nargs: 99,
 			want:  []string{"cmd", "arg", ""},
 		},
 		{
 			name:  "zero nargs returns empty slice",
-			input: []byte("/bin/cmd\x00\x00cmd\x00arg\x00"),
+			input: []byte("/bin/cmd\x00\x00\x00\x00\x00\x00\x00\x00cmd\x00arg\x00"),
 			nargs: 0,
+			want:  []string{},
+		},
+		{
+			name:  "empty argv[0] is not padding",
+			input: []byte("/bin/sh\x00\x00one\x00SECRET=hunter2\x00"),
+			nargs: 2,
+			want:  []string{"", "one"},
+		},
+		{
+			name:  "only an empty argv[0]",
+			input: []byte("/bin/sh\x00\x00SECRET=hunter2\x00"),
+			nargs: 1,
+			want:  []string{""},
+		},
+		{
+			name:  "several leading empty argv elements",
+			input: []byte("/usr/bin/prog\x00\x00\x00\x00\x00x\x00SECRET=hunter2\x00"),
+			nargs: 3,
+			want:  []string{"", "", "x"},
+		},
+		{
+			name:  "argv before the expected boundary",
+			input: []byte("/bin/cmd\x00\x00cmd\x00arg\x00ENV=x\x00"),
+			nargs: 2,
+			want:  []string{"cmd", "arg"},
+		},
+		{
+			name:  "buffer truncated in the padding",
+			input: []byte("/bin/cmd\x00\x00\x00"),
+			nargs: 1,
 			want:  []string{},
 		},
 		{
@@ -132,38 +167,62 @@ func TestParseEnviron(t *testing.T) {
 	}{
 		{
 			name:  "envp collected after argv",
-			input: []byte("/bin/sh\x00\x00sh\x00-c\x00echo hi\x00HOME=/root\x00PATH=/bin\x00"),
+			input: []byte("/bin/sh\x00sh\x00-c\x00echo hi\x00HOME=/root\x00PATH=/bin\x00"),
 			nargs: 3,
 			want:  []string{"HOME=/root", "PATH=/bin"},
 		},
 		{
 			name:  "stops at the padding before the apple strings",
-			input: []byte("/bin/cmd\x00\x00cmd\x00arg\x00KEY=VAL\x00\x00pfz=0x7fff\x00stack_guard=0x1,0x2\x00"),
+			input: []byte("/bin/cmd\x00\x00\x00\x00\x00\x00\x00\x00cmd\x00arg\x00KEY=VAL\x00\x00pfz=0x7fff\x00stack_guard=0x1,0x2\x00"),
 			nargs: 2,
 			want:  []string{"KEY=VAL"},
 		},
 		{
 			name:  "empty envp element hides everything behind it",
-			input: []byte("/bin/cmd\x00\x00cmd\x00arg\x00\x00VAR=val\x00"),
+			input: []byte("/bin/cmd\x00\x00\x00\x00\x00\x00\x00\x00cmd\x00arg\x00\x00VAR=val\x00"),
 			nargs: 2,
 			want:  nil,
 		},
 		{
 			name:  "entries without a key are skipped",
-			input: []byte("/bin/cmd\x00\x00cmd\x00arg\x00notanenv\x00=noKey\x00A=1\x00"),
+			input: []byte("/bin/cmd\x00\x00\x00\x00\x00\x00\x00\x00cmd\x00arg\x00notanenv\x00=noKey\x00A=1\x00"),
 			nargs: 2,
 			want:  []string{"A=1"},
 		},
 		{
 			name:  "no env present",
-			input: []byte("/bin/cmd\x00\x00cmd\x00only\x00"),
+			input: []byte("/bin/cmd\x00\x00\x00\x00\x00\x00\x00\x00cmd\x00only\x00"),
 			nargs: 2,
 			want:  nil,
 		},
 		{
 			name:  "nargs larger than available chunks does not panic",
-			input: []byte("/bin/cmd\x00\x00cmd\x00arg\x00VAR=val\x00"),
+			input: []byte("/bin/cmd\x00\x00\x00\x00\x00\x00\x00\x00cmd\x00arg\x00VAR=val\x00"),
 			nargs: 99,
+			want:  nil,
+		},
+		{
+			name:  "empty argv[0] is not padding",
+			input: []byte("/bin/sh\x00\x00one\x00A=1\x00B=2\x00"),
+			nargs: 2,
+			want:  []string{"A=1", "B=2"},
+		},
+		{
+			name:  "several leading empty argv elements",
+			input: []byte("/usr/bin/prog\x00\x00\x00\x00\x00x\x00A=1\x00B=2\x00"),
+			nargs: 3,
+			want:  []string{"A=1", "B=2"},
+		},
+		{
+			name:  "argv before the expected boundary",
+			input: []byte("/bin/cmd\x00\x00cmd\x00arg\x00A=1\x00"),
+			nargs: 2,
+			want:  []string{"A=1"},
+		},
+		{
+			name:  "buffer truncated in the padding",
+			input: []byte("/bin/cmd\x00\x00\x00"),
+			nargs: 1,
 			want:  nil,
 		},
 		{
@@ -177,6 +236,70 @@ func TestParseEnviron(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := parseEnviron(tc.input, tc.nargs)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// An empty argv[0] must be told apart from the padding for every distance
+// between the end of exec_path and the next pointer boundary.
+func TestParseEmptyArgv0Padding(t *testing.T) {
+	for nuls := 1; nuls <= 8; nuls++ {
+		execPath := "/" + strings.Repeat("x", 15-nuls)
+		input := []byte(execPath + strings.Repeat("\x00", nuls) + "\x00one\x00A=1\x00B=2\x00")
+
+		assert.Equalf(t, []string{"", "one"}, parseCmdline(input, 2), "%d NULs", nuls)
+		assert.Equalf(t, []string{"A=1", "B=2"}, parseEnviron(input, 2), "%d NULs", nuls)
+	}
+}
+
+// Same as above, with buffers laid out by the running kernel.
+func TestEmptyArgv0(t *testing.T) {
+	if os.Getenv("GOPSUTIL_TEST_EMPTY_ARGV0") == "1" {
+		fmt.Println("ready")
+		_, _ = os.Stdin.Read(make([]byte, 1))
+		os.Exit(0)
+	}
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	dir := t.TempDir()
+
+	// exec_path is the path as passed to exec, so symlinks with names of
+	// different lengths cover every padding length.
+	for n := 1; n <= 8; n++ {
+		path := filepath.Join(dir, strings.Repeat("x", n))
+		require.NoError(t, os.Symlink(executable, path))
+
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			args := []string{"", "-test.run=^TestEmptyArgv0$"}
+			env := []string{"GOPSUTIL_TEST_EMPTY_ARGV0=1", "GOPSUTIL_TEST_OTHER=2"}
+			// #nosec G204 -- path is a symlink to the test binary.
+			cmd := exec.CommandContext(ctx, path)
+			cmd.Args = args
+			cmd.Env = env
+			stdin, err := cmd.StdinPipe()
+			require.NoError(t, err)
+			stdout, err := cmd.StdoutPipe()
+			require.NoError(t, err)
+			require.NoError(t, cmd.Start())
+			defer func() {
+				_ = stdin.Close()
+				_ = cmd.Wait()
+			}()
+			ready, err := bufio.NewReader(stdout).ReadString('\n')
+			require.NoError(t, err)
+			require.Equal(t, "ready\n", ready)
+
+			p, err := NewProcessWithContext(ctx, int32(cmd.Process.Pid))
+			require.NoError(t, err)
+			cmdline, err := p.CmdlineSliceWithContext(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, args, cmdline)
+			// Apple strings may follow the environment; see parseEnviron.
+			environ, err := p.EnvironWithContext(ctx)
+			require.NoError(t, err)
+			assert.Subset(t, environ, env)
 		})
 	}
 }
