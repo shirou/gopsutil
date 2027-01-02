@@ -4,7 +4,6 @@
 package disk
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -271,8 +270,11 @@ func buildPartitionStat(path string) (*PartitionStat, error) {
 	}
 
 	volPath, _ := windows.UTF16PtrFromString(path + "/")
-	volumeName := make([]byte, maxVolumeNameLength)
-	fsName := make([]byte, maxFileSystemNameLength)
+	// The two buffer sizes passed below are counted in UTF-16 code units, not
+	// in bytes, so both buffers hold uint16 like the other wide-string buffers
+	// in this file.
+	volumeName := make([]uint16, maxVolumeNameLength)
+	fsName := make([]uint16, maxFileSystemNameLength)
 	var fsFlags int64
 
 	// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationw
@@ -305,7 +307,7 @@ func buildPartitionStat(path string) (*PartitionStat, error) {
 	return &PartitionStat{
 		Mountpoint: path,
 		Device:     path,
-		Fstype:     string(bytes.ReplaceAll(fsName, []byte("\x00"), []byte(""))),
+		Fstype:     windows.UTF16ToString(fsName),
 		Opts:       opts,
 	}, nil
 }
