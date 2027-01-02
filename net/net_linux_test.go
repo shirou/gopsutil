@@ -582,3 +582,23 @@ func TestIsProcessGone(t *testing.T) {
 		})
 	}
 }
+
+func TestProtoCountersMalformedSnmp(t *testing.T) {
+	cases := map[string]string{
+		"no data line":         "Udp: InDatagrams NoPorts\n",
+		"data line too short":  "Udp: InDatagrams NoPorts\nUdp:\n",
+		"other protocol data":  "Udp: InDatagrams NoPorts\nTcp: 1 2\n",
+		"header without names": "Udp:\nUdp: 1\n",
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(root, "net"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "net", "snmp"), []byte(content), 0o600))
+			t.Setenv("HOST_PROC", root)
+			var err error
+			assert.NotPanics(t, func() { _, err = ProtoCounters([]string{"udp"}) })
+			assert.Error(t, err)
+		})
+	}
+}
