@@ -251,19 +251,19 @@ func getlsbStruct(ctx context.Context) (*lsbStruct, error) {
 			return ret, err // return empty
 		}
 		for _, line := range contents {
-			field := strings.Split(line, "=")
+			field := strings.SplitN(line, "=", 2)
 			if len(field) < 2 {
 				continue
 			}
 			switch field[0] {
 			case "DISTRIB_ID":
-				ret.ID = strings.ReplaceAll(field[1], `"`, ``)
+				ret.ID = lsbReleaseValue(field[1])
 			case "DISTRIB_RELEASE":
-				ret.Release = strings.ReplaceAll(field[1], `"`, ``)
+				ret.Release = lsbReleaseValue(field[1])
 			case "DISTRIB_CODENAME":
-				ret.Codename = strings.ReplaceAll(field[1], `"`, ``)
+				ret.Codename = lsbReleaseValue(field[1])
 			case "DISTRIB_DESCRIPTION":
-				ret.Description = strings.ReplaceAll(field[1], `"`, ``)
+				ret.Description = lsbReleaseValue(field[1])
 			}
 		}
 	} else if common.PathExists("/usr/bin/lsb_release") {
@@ -291,6 +291,15 @@ func getlsbStruct(ctx context.Context) (*lsbStruct, error) {
 	}
 
 	return ret, nil
+}
+
+// lsbReleaseValue strips the quotes around a value read from /etc/lsb-release.
+// Values may be wrapped in single quotes as well as double quotes.
+func lsbReleaseValue(s string) string {
+	if len(s) >= 2 && s[0] == '\'' && s[len(s)-1] == '\'' {
+		return s[1 : len(s)-1]
+	}
+	return strings.ReplaceAll(s, `"`, ``)
 }
 
 func PlatformInformationWithContext(ctx context.Context) (platform, family, version string, err error) {

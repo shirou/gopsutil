@@ -312,7 +312,7 @@ func GetOSReleaseWithContext(ctx context.Context) (platform, version string, err
 		return "", "", nil // return empty
 	}
 	for _, line := range contents {
-		field := strings.Split(line, "=")
+		field := strings.SplitN(line, "=", 2)
 		if len(field) < 2 {
 			continue
 		}
@@ -332,10 +332,11 @@ func GetOSReleaseWithContext(ctx context.Context) (platform, version string, err
 	return platform, version, nil
 }
 
-// Remove quotes of the source string
+// Remove matching double or single quotes around the source string.
+// os-release(5) allows values to be enclosed in either kind of quotes.
 func trimQuotes(s string) string {
 	if len(s) >= 2 {
-		if s[0] == '"' && s[len(s)-1] == '"' {
+		if (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
 			return s[1 : len(s)-1]
 		}
 	}
