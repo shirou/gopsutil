@@ -30,6 +30,9 @@ changelog:
     - title: "process"
       labels:
         - "package:process"
+    - title: "sensors"
+      labels:
+        - "package:sensors"
     - title: "winservices"
       labels:
         - "package:winservices"
