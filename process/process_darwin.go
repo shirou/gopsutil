@@ -159,37 +159,37 @@ func (p *Process) GidsWithContext(_ context.Context) ([]uint32, error) {
 	return gids, nil
 }
 
-func (*Process) GroupsWithContext(_ context.Context) ([]uint32, error) {
-	return nil, common.ErrNotImplementedError
-	// k, err := p.getKProc()
-	// if err != nil {
-	// 	return nil, err
-	// }
+// GroupsWithContext returns the effective group followed by the supplementary
+// groups. The kernel keeps at most 16 of them (NGROUPS_MAX).
+func (p *Process) GroupsWithContext(_ context.Context) ([]uint32, error) {
+	k, err := p.getKProc()
+	if err != nil {
+		return nil, err
+	}
 
-	// groups := make([]int32, k.Eproc.Ucred.Ngroups)
-	// for i := int16(0); i < k.Eproc.Ucred.Ngroups; i++ {
-	// 	groups[i] = int32(k.Eproc.Ucred.Groups[i])
-	// }
+	groups := make([]uint32, k.Eproc.Ucred.Ngroups)
+	copy(groups, k.Eproc.Ucred.Groups[:])
 
-	// return groups, nil
+	return groups, nil
 }
 
-func (*Process) TerminalWithContext(_ context.Context) (string, error) {
-	return "", common.ErrNotImplementedError
-	/*
-		k, err := p.getKProc()
-		if err != nil {
-			return "", err
-		}
+func (p *Process) TerminalWithContext(_ context.Context) (string, error) {
+	k, err := p.getKProc()
+	if err != nil {
+		return "", err
+	}
 
-		ttyNr := uint64(k.Eproc.Tdev)
-		termmap, err := getTerminalMap()
-		if err != nil {
-			return "", err
-		}
+	// NODEV: do not search /dev for the many processes without a terminal
+	if k.Eproc.Tdev == -1 {
+		return "", nil
+	}
 
-		return termmap[ttyNr], nil
-	*/
+	termmap, err := getTerminalMap()
+	if err != nil {
+		return "", err
+	}
+
+	return termmap[uint64(k.Eproc.Tdev)], nil
 }
 
 func (p *Process) NiceWithContext(_ context.Context) (int32, error) {

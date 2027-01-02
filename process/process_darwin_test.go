@@ -6,12 +6,17 @@ package process
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"unsafe"
 
+	"github.com/ebitengine/purego"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
+
+	"github.com/shirou/gopsutil/v4/internal/common"
 )
 
 func TestNumFDs(t *testing.T) {
@@ -57,6 +62,60 @@ func TestUids(t *testing.T) {
 	// real, effective, saved; the saved id of a plain test process is its effective id
 	euid := uint32(os.Geteuid())
 	assert.Equal(t, []uint32{uint32(os.Getuid()), euid, euid}, uids)
+}
+
+func TestGroupsMatchGetgroups(t *testing.T) {
+	want, err := unix.Getgroups()
+	require.NoError(t, err)
+
+	p, err := NewProcess(int32(os.Getpid()))
+	require.NoError(t, err)
+
+	groups, err := p.Groups()
+	require.NoError(t, err)
+
+	got := make([]int, len(groups))
+	for i, group := range groups {
+		got[i] = int(group)
+	}
+	assert.Equal(t, want, got)
+}
+
+func TestTerminalOfChild(t *testing.T) {
+	libc, err := purego.Dlopen(common.SystemLibPath, purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+	require.NoError(t, err)
+	var grantpt, unlockpt func(fd int32) int32
+	var ptsname func(fd int32) string
+	purego.RegisterLibFunc(&grantpt, libc, "grantpt")
+	purego.RegisterLibFunc(&unlockpt, libc, "unlockpt")
+	purego.RegisterLibFunc(&ptsname, libc, "ptsname")
+
+	ptmx, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	require.NoError(t, err)
+	defer ptmx.Close()
+	require.Zero(t, grantpt(int32(ptmx.Fd())))
+	require.Zero(t, unlockpt(int32(ptmx.Fd())))
+	tty, err := os.OpenFile(ptsname(int32(ptmx.Fd())), os.O_RDWR|unix.O_NOCTTY, 0)
+	require.NoError(t, err)
+	defer tty.Close()
+
+	cmd := exec.CommandContext(t.Context(), "sleep", "60")
+	cmd.Stdin = tty
+	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true, Setctty: true}
+	require.NoError(t, cmd.Start())
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+
+	terminal, err := (&Process{Pid: int32(cmd.Process.Pid)}).Terminal()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Base(tty.Name()), terminal)
+
+	// launchd has no terminal
+	terminal, err = (&Process{Pid: 1}).Terminal()
+	require.NoError(t, err)
+	assert.Empty(t, terminal)
 }
 
 func TestParseCmdline(t *testing.T) {
