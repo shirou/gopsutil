@@ -12,6 +12,9 @@ import (
 )
 
 func CallLsofWithContext(ctx context.Context, invoke Invoker, pid int32, args ...string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return []string{}, err
+	}
 	var cmd []string
 	if pid == 0 { // will get from all processes.
 		cmd = []string{"-a", "-n", "-P"}
@@ -21,12 +24,19 @@ func CallLsofWithContext(ctx context.Context, invoke Invoker, pid int32, args ..
 	cmd = append(cmd, args...)
 	out, err := invoke.CommandWithContext(ctx, "lsof", cmd...)
 	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if errors.Is(err, ctxErr) {
+				return []string{}, err
+			}
+			return []string{}, ctxErr
+		}
+		// lsof exits with status 1 when no matching process/files are found, or
+		// when partial warnings occur alongside valid output.
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
 			return []string{}, err
 		}
-		// if no pid found, lsof returns code 1.
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && len(out) == 0 {
+		if len(out) == 0 {
 			return []string{}, nil
 		}
 	}
